@@ -1,0 +1,6 @@
+/target/
+*.exe
+
+# Yalnızca bu bilgisayarı ilgilendirenler
+/.cargo/yerel.toml
+/tasarim/

@@ -1,0 +1,6 @@
+# Bu bilgisayara özel ayarlar (derleme klasörü gibi) yerel.toml içine yazılır; o dosya depoya girmez.
+include = [{ path = "yerel.toml", optional = true }]
+
+[target.x86_64-pc-windows-msvc]
+# Program başka bir şey kurdurmadan tek dosya olarak çalışsın.
+rustflags = ["-C", "target-feature=+crt-static"]

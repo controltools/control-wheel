@@ -1,0 +1,63 @@
+name: Derle
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  derle:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Bu iki deneme ekran kartı sayacı ve Windows bildirim kaydı ister, GitHub'ın bilgisayarında ikisi de yoktur.
+      - name: Dene
+        run: cargo test --locked -- --skip surecler_ve_sayaclar_okunur --skip windows_veritabani_okunur
+      - name: Sürümü derle
+        run: |
+          cargo build --release --locked
+          mkdir cikti
+          cp target/release/control-wheel.exe cikti/Control-Wheel.exe
+          cp LICENSE UCUNCU-TARAF.md cikti/
+          cd cikti && sha256sum Control-Wheel.exe > SHA256.txt && cat SHA256.txt
+      # Çıktı yalnızca sürüm etiketi gönderilince saklanır.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: cikti
+          path: cikti
+          if-no-files-found: error
+
+  yayimla:
+    needs: derle
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cikti
+          path: cikti
+      - name: Yayımla
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          grep -qx "version = \"${TAG#v}\"" Cargo.toml || { echo "Etiket ile Cargo.toml sürümü aynı değil"; exit 1; }
+          cd cikti && sha256sum -c SHA256.txt
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Control Wheel ${TAG#v}" --generate-notes \
+            Control-Wheel.exe SHA256.txt LICENSE UCUNCU-TARAF.md

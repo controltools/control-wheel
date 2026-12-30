@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Control Wheel</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#000;color:#f4f4f7;font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;padding:max(16px,env(safe-area-inset-top)) 16px 40px;max-width:560px;margin:auto}
+h1{font-size:15px;font-weight:600;text-align:center;background:#141416;border-radius:99px;width:max-content;margin:0 auto 28px;padding:9px 20px}
+h2{font-size:14px;font-weight:600;color:#a0a0aa;margin:28px 4px 10px}
+.pick{display:block;width:100%;border:0;border-radius:18px;background:#4cc8ff;color:#000;font-size:17px;font-weight:600;line-height:1;padding:20px;text-align:center}
+.pick:active{opacity:.8}
+input{position:absolute;opacity:0;width:1px;height:1px}
+input:focus-visible+.pick{outline:3px solid #fff;outline-offset:3px}
+ul{list-style:none;padding:0}
+li{background:#141416;border-radius:16px;margin-bottom:8px;display:flex;align-items:center;gap:12px;padding:12px 14px;position:relative;overflow:hidden}
+li div{flex:1;min-width:0}
+b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+small{color:#a0a0aa;font-size:13px}
+a{color:#4cc8ff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 6px;white-space:nowrap}
+i{position:absolute;left:0;bottom:0;height:3px;background:#4cc8ff;width:0}
+.bad small{color:#ff8a80}
+p{color:#a0a0aa;text-align:center;padding:18px 10px;font-size:15px}
+</style>
+<h1>Control Wheel</h1>
+<label><input id="f" type="file" multiple><span class="pick" role="button">Bilgisayara dosya gönder</span></label>
+<ul id="up" aria-live="polite" style="margin-top:10px"></ul>
+<h2>Bilgisayardan gelenler</h2>
+<ul id="down"></ul>
+<p id="none" hidden>Bilgisayarda dosyayı adaya sürükle, burada görünür.</p>
+<p id="gone" hidden>Bilgisayarla bağlantı yok. Adada Telefon sayfasını yeniden açıp kodu okut.</p>
+<script>
+const base=location.pathname.replace(/\/$/,''),$=s=>document.getElementById(s);
+const size=n=>n<1024?n+' B':n<1048576?Math.round(n/1024)+' KB':n<1073741824?(n/1048576).toFixed(1).replace('.',',')+' MB':(n/1073741824).toFixed(2).replace('.',',')+' GB';
+const row=(name,note)=>{const l=document.createElement('li'),d=document.createElement('div'),b=document.createElement('b'),s=document.createElement('small');b.textContent=name;s.textContent=note;d.append(b,s);l.append(d);return[l,s]};
+let last='',busy=0;
+async function list(){
+  try{
+    const r=await fetch(base+'/liste',{cache:'no-store'});if(!r.ok)throw 0;
+    const t=await r.text();$('gone').hidden=true;
+    if(t===last)return;last=t;
+    const all=JSON.parse(t);$('none').hidden=all.length>0;$('down').replaceChildren(...all.map((f,i)=>{
+      const[l]=row(f.ad,size(f.boy)),u=base+'/d/'+i+'/'+encodeURIComponent(f.ad);
+      if(f.gor){const g=document.createElement('a');g.href=u;g.target='_blank';g.textContent='Aç';l.append(g)}
+      const a=document.createElement('a');a.href=u+'?indir';a.download=f.ad;a.textContent='İndir';l.append(a);return l}));
+  }catch{if(!busy)$('gone').hidden=false}
+}
+let queue=Promise.resolve();
+$('f').onchange=e=>{for(const f of e.target.files){const[l,s]=row(f.name,'Sırada'),bar=document.createElement('i');l.append(bar);$('up').prepend(l);queue=queue.then(()=>send(f,l,s,bar))}e.target.value=''};
+function send(f,l,s,bar){return new Promise(done=>{
+  const x=new XMLHttpRequest;busy++;x.open('PUT',base+'/u/'+encodeURIComponent(f.name));
+  x.upload.onprogress=e=>{const p=e.loaded/e.total*100;bar.style.width=p+'%';s.textContent=size(e.loaded)+' / '+size(e.total)};
+  const end=(ok,t)=>{busy--;s.textContent=t;bar.style.width=ok?'0':bar.style.width;l.classList.toggle('bad',!ok);done()};
+  x.onload=()=>x.status===200?end(true,'Gönderildi'):end(false,x.responseText||'Gönderilemedi');
+  x.onerror=()=>end(false,'Gönderilemedi, bağlantı koptu');x.send(f)})}
+list();setInterval(()=>document.hidden||list(),3000);document.onvisibilitychange=()=>document.hidden||list();
+</script>
+</html>
