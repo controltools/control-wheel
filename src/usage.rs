@@ -162,9 +162,9 @@ impl Usage {
 
 pub fn long(secs: u32) -> String {
     match (secs / 3600, secs / 60 % 60) {
-        (0, m) => format!("{m} dk"),
-        (h, 0) => format!("{h} sa"),
-        (h, m) => format!("{h} sa {m} dk"),
+        (0, m) => tf!("{m} dk", "{m} min"),
+        (h, 0) => tf!("{h} sa", "{h} h"),
+        (h, m) => tf!("{h} sa {m} dk", "{h} h {m} min"),
     }
 }
 
@@ -228,7 +228,7 @@ impl Ui {
         // Son yedi gün
         p.card(0.0, 0.0, w, BODY_H, None);
         let sum = u.day.map_or_else(|| (0..7).map(|i| u.total(today - i)).sum(), |d| u.total(d));
-        p.text(&u.day.map_or("Son 7 gün".into(), |d| day_name(d, today)), 16.0, 21.0, 12.5, MUTE, 150.0);
+        p.text(&u.day.map_or(t!("Son 7 gün", "Last 7 days").into(), |d| day_name(d, today)), 16.0, 21.0, 12.5, MUTE, 150.0);
         p.bold(&long(sum), 16.0, 47.0, 24.0, INK, w - 30.0);
         let most = (0..7).map(|i| u.total(today - i)).max().unwrap_or(0).max(3600);
         let (base, tall, bw) = (174.0, 92.0, 20.0);
@@ -248,26 +248,26 @@ impl Ui {
             if heat > 0.0 && secs > 0 {
                 p.center(&long(secs), cx.clamp(44.0, w - 44.0), base - h - 10.0, 11.0, true, INK, heat, 90.0);
             }
-            p.center(SHORT[weekday(d)], cx, 188.0, 11.0, u.day == Some(d), if on { INK } else { MUTE }, 1.0, step);
+            p.center(short_word(weekday(d)), cx, 188.0, 11.0, u.day == Some(d), if on { INK } else { MUTE }, 1.0, step);
             p.hot(cx - step / 2.0, 66.0, step, BODY_H - 66.0, act);
         }
 
         // Programlar
         let (x, w) = (w + 12.0, BODY_W - w - 12.0);
         if !self.set.usage {
-            p.center("Ekran süresi sayılmıyor", x + w / 2.0, 84.0, 13.5, false, MUTE, 1.0, w);
-            p.chip("Saymaya başla", x + w / 2.0 - 60.0, 104.0, 120.0, 28.0, Act::UsageOn, true);
+            p.center(t!("Ekran süresi sayılmıyor", "Screen time is not counted"), x + w / 2.0, 84.0, 13.5, false, MUTE, 1.0, w);
+            p.chip(t!("Saymaya başla", "Start counting"), x + w / 2.0 - 60.0, 104.0, 120.0, 28.0, Act::UsageOn, true);
             return;
         }
-        p.bold("Programlar", x + 4.0, 13.0, 13.5, INK, 120.0);
-        p.chip("7 gün", BODY_W - 182.0, 0.0, 64.0, 26.0, Act::UsageWeek, u.day.is_none());
-        p.chip(if u.sure { "Emin misin?" } else { "Kaydı sil" }, BODY_W - 114.0, 0.0, 84.0, 26.0, Act::UsageClear, u.sure);
+        p.bold(t!("Programlar", "Apps"), x + 4.0, 13.0, 13.5, INK, 120.0);
+        p.chip(t!("7 gün", "7 days"), BODY_W - 182.0, 0.0, 64.0, 26.0, Act::UsageWeek, u.day.is_none());
+        p.chip(if u.sure { t!("Emin misin?", "Sure?") } else { t!("Kaydı sil", "Clear") }, BODY_W - 114.0, 0.0, 84.0, 26.0, Act::UsageClear, u.sure);
         p.rect(BODY_W - 26.0, 0.0, 26.0, 26.0, 13.0, WHITE, 0.09 + 0.1 * p.heat(Act::UsageOn));
         p.glyph('\u{E769}', BODY_W - 13.0, 13.0, 11.0, INK, 1.0);
         p.hot(BODY_W - 28.0, 0.0, 28.0, 28.0, Act::UsageOn);
         let rows = u.rows(today);
         if rows.is_empty() {
-            p.center("Bu gün için kayıt yok", x + w / 2.0, 110.0, 13.0, false, MUTE, 1.0, w);
+            p.center(t!("Bu gün için kayıt yok", "Nothing recorded on this day"), x + w / 2.0, 110.0, 13.0, false, MUTE, 1.0, w);
         }
         let longest = rows.first().map_or(1, |r| r.1) as f32;
         let (rh, top) = (33.5, 36.0);

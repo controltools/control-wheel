@@ -49,12 +49,12 @@ pub fn link(url: &str) -> bool {
     unsafe { seal(url.as_bytes(), false) }.is_some_and(|d| fs::write(path(), d).is_ok())
 }
 
-/// Bağlı takvimi indirir; "başlangıç\tbitiş\ttüm gün\tad" satırları ya da "hata\t…" döner.
+/// Bağlı takvimi indirir; "başlangıç\tbitiş\ttüm gün\tad\ttoplantı bağlantısı" satırları ya da "hata\t…" döner.
 pub fn fetch() -> String {
     let url = fs::read(path()).ok().and_then(|d| unsafe { seal(&d, true) }).and_then(|d| String::from_utf8(d).ok());
-    let Some(text) = url.and_then(|u| crate::net::text(&u)) else { return "hata\tTakvim okunamadı".into() };
+    let Some(text) = url.and_then(|u| crate::net::text(&u)) else { return format!("hata\t{}", t!("Takvim okunamadı", "Could not read the calendar")) };
     if !text.contains("BEGIN:VCALENDAR") {
-        return "hata\tBu adreste takvim yok".into();
+        return format!("hata\t{}", t!("Bu adreste takvim yok", "There is no calendar at this address"));
     }
     let mut zones = Zones::default();
     let now = now();
@@ -178,6 +178,7 @@ struct Raw {
     len: i64,
     whole: bool,
     title: String,
+    link: String,
     rule: String,
     skip: Vec<i64>,
     /// Yinelenenin tek bir gününü değiştiren kayıt: hangi günü.
@@ -304,7 +305,7 @@ fn read(text: &str, from: i64, to: i64, local: &mut dyn FnMut(i64, &Zone) -> i64
             _ => {}
         }
     }
-    let mut out: Vec<(i64, i64, bool, String)> = Vec::new();
+    let mut out: Vec<(i64, i64, bool, String, String)> = Vec::new();
     for e in &all {
         let starts = if e.rule.is_empty() || e.moved.is_some() { vec![e.at] } else { expand(e.at, &e.rule, to + DAY) };
         for t in starts {
@@ -314,13 +315,13 @@ fn read(text: &str, from: i64, to: i64, local: &mut dyn FnMut(i64, &Zone) -> i64
             let at = if e.whole { t } else { local(t, &e.zone) };
             let end = at + e.len;
             if end.max(at + 1) > from && at < to {
-                out.push((at, end, e.whole, e.title.clone()));
+                out.push((at, end, e.whole, e.title.clone(), e.link.clone()));
             }
         }
     }
     out.sort();
     out.truncate(600);
-    out.into_iter().map(|(a, b, w, t)| format!("{a}\t{b}\t{}\t{t}\n", w as u8)).collect()
+    out.into_iter().map(|(a, b, w, t, l)| format!("{a}\t{b}\t{}\t{t}\t{l}\n", w as u8)).collect()
 }
 
 /// Satırı ilk tırnak dışındaki iki noktadan ayırır.
@@ -334,6 +335,28 @@ fn split(line: &str) -> Option<(&str, &str)> {
         }
     }
     None
+}
+
+/// Yazıdaki ilk çevrimiçi toplantı adresi. Davetin içine her şey yazılabildiği için yalnızca bilinen
+/// hizmetlerin katılma adresleri alınır.
+fn meeting(text: &str) -> Option<String> {
+    let text = text.replace("\\n", " ").replace("\\N", " ").replace("\\,", ",").replace("\\;", ";").replace("&amp;", "&");
+    text.match_indices("https://").find_map(|(i, _)| {
+        let url = text[i..].split(|c: char| c.is_whitespace() || c.is_control() || "\"'<>()[]{}|\\".contains(c)).next()?.trim_end_matches(['.', ',', ';']);
+        let (host, path) = url[8..].split_once('/')?;
+        let host = host.to_ascii_lowercase();
+        let of = |d: &str| host == d || host.strip_suffix(d).is_some_and(|h| h.ends_with('.'));
+        let begins = |list: &[&str]| list.iter().any(|p| path.len() > p.len() && path.starts_with(p));
+        let ok = match host.as_str() {
+            "meet.google.com" => path.len() >= 10 && path.starts_with(|c: char| c.is_ascii_lowercase()),
+            "teams.microsoft.com" | "teams.live.com" | "teams.cloud.microsoft" => begins(&["l/meetup-join/", "meet/"]),
+            "whereby.com" | "meet.jit.si" => !path.is_empty(),
+            _ if of("zoom.us") || of("zoom.com") => begins(&["j/", "my/", "s/", "w/", "wc/join/"]),
+            _ if of("webex.com") => begins(&["meet/", "join/"]) || path.contains("/j.php?"),
+            _ => false,
+        };
+        ok.then(|| url.to_string())
+    })
 }
 
 fn event(m: &HashMap<&str, (&str, &str)>, skip: &[(&str, &str)]) -> Option<Raw> {
@@ -353,7 +376,7 @@ fn event(m: &HashMap<&str, (&str, &str)>, skip: &[(&str, &str)]) -> Option<Raw> 
         _ if whole => DAY,
         _ => 0,
     };
-    let title = m.get("SUMMARY").map_or("Adsız etkinlik", |s| s.1);
+    let title = m.get("SUMMARY").map_or(t!("Adsız etkinlik", "Untitled event"), |s| s.1);
     let title = title.replace("\\n", " ").replace("\\N", " ").replace("\\,", ",").replace("\\;", ";").replace("\\\\", "\\").replace('\t', " ");
     Some(Raw {
         uid: m.get("UID").map_or("", |u| u.1).into(),
@@ -362,6 +385,7 @@ fn event(m: &HashMap<&str, (&str, &str)>, skip: &[(&str, &str)]) -> Option<Raw> 
         len,
         whole,
         title: title.trim().into(),
+        link: ["X-GOOGLE-CONFERENCE", "X-MICROSOFT-SKYPETEAMSMEETINGURL", "LOCATION", "URL", "DESCRIPTION", "X-ALT-DESC"].iter().find_map(|k| meeting(m.get(k)?.1)).unwrap_or_default(),
         rule: m.get("RRULE").map_or("", |r| r.1).into(),
         skip: skip.iter().flat_map(|s| s.1.split(',')).filter_map(|s| stamp(s).map(|s| s.0)).collect(),
         moved: m.get("RECURRENCE-ID").and_then(|r| stamp(r.1)).map(|r| r.0),
@@ -392,6 +416,33 @@ mod tests {
         ];
         let got: Vec<(i64, String)> = crate::calendar::parse_events(&out).into_iter().map(|e| (e.at, e.title)).collect();
         assert_eq!(got, want.map(|w| (w.0, w.1.to_string())));
+    }
+
+    #[test]
+    fn toplanti_baglantisi_bulunur() {
+        let find = |s: &str| meeting(s).unwrap_or_default();
+        assert_eq!(find("https://meet.google.com/abc-defg-hij"), "https://meet.google.com/abc-defg-hij");
+        // Açıklamanın içindeki kaçışlar ve HTML bağlantıyı bozmaz.
+        assert_eq!(find("Katıl:\\nhttps://us02web.zoom.us/j/123?pwd=a\\,b\\nKimlik: 123"), "https://us02web.zoom.us/j/123?pwd=a,b");
+        assert_eq!(find("<a href=\"https://teams.microsoft.com/l/meetup-join/19%3ax/0?a=1&amp;b=2\">Katıl</a>"), "https://teams.microsoft.com/l/meetup-join/19%3ax/0?a=1&b=2");
+        assert_eq!(find("Ayarlar https://teams.microsoft.com/meetingOptions/?x=1 giriş https://teams.live.com/meet/93?p=k."), "https://teams.live.com/meet/93?p=k");
+        assert_eq!(find("https://sirket.webex.com/sirket/j.php?MTID=m1"), "https://sirket.webex.com/sirket/j.php?MTID=m1");
+        // Benzer görünen ya da toplantı olmayan adresler düğme çıkarmaz.
+        for bad in ["https://meet.google.com.kotu.com/abc-defg-hij", "https://meet.google.com@kotu.com/abc", "https://kotuzoom.us/j/1", "http://meet.google.com/abc-defg-hij", "https://zoom.us/", "https://meet.google.com/", "https://ornek.com/zoom.us/j/1", "Toplantı odası 3", ""] {
+            assert_eq!(find(bad), "", "{bad}");
+        }
+    }
+
+    #[test]
+    fn etkinligin_baglantisi_satira_girer() {
+        let day = "DTSTART:20261201T090000\r\nDTEND:20261201T100000\r\n";
+        let t = format!(
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\n{day}SUMMARY:Bir\r\nDESCRIPTION:Not https://zoom.us/j/9\r\nX-GOOGLE-CONFERENCE:https://meet.google.com/abc-defg-hij\r\nEND:VEVENT\r\n\
+             BEGIN:VEVENT\r\nUID:b\r\n{day}SUMMARY:İki\r\nLOCATION:Oda 3\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        );
+        let out = read(&t, at(2026, 12, 1, 0), at(2026, 12, 2, 0), &mut |t, _| t);
+        let got: Vec<(String, String)> = crate::calendar::parse_events(&out).into_iter().map(|e| (e.title, e.link)).collect();
+        assert_eq!(got, [("Bir".to_string(), "https://meet.google.com/abc-defg-hij".to_string()), ("İki".into(), String::new())]);
     }
 
     #[test]

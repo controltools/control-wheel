@@ -110,9 +110,9 @@ impl Clip {
         match &self.body {
             // Uzun yazının yalnızca başına bakılır; tamamını ölçmek boşa iş olur.
             Body::Text(s) => s.chars().take(400).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" "),
-            Body::Image(_, w, h) => format!("Resim  {w} × {h}"),
+            Body::Image(_, w, h) => tf!("Resim  {w} × {h}", "Image  {w} × {h}"),
             Body::Files(f) if f.len() == 1 => file_name(&f[0]).into(),
-            Body::Files(f) => format!("{} dosya: {}", f.len(), f.iter().map(|p| file_name(p)).collect::<Vec<_>>().join(", ")),
+            Body::Files(f) => tf!("{} dosya: {}", "{} files: {}", f.len(), f.iter().map(|p| file_name(p)).collect::<Vec<_>>().join(", ")),
         }
     }
 }
@@ -276,14 +276,14 @@ impl Ui {
         let c = &self.clips;
         if c.list.is_empty() {
             p.glyph('\u{E77F}', BODY_W / 2.0, 74.0, 34.0, MUTE, 0.6);
-            let s = if self.set.clips { "Kopyaladığın yazı, resim ve dosyalar burada durur" } else { "Kopyaladıklarını hatırlama kapalı" };
+            let s = if self.set.clips { t!("Kopyaladığın yazı, resim ve dosyalar burada durur", "Text, images and files you copy are kept here") } else { t!("Kopyaladıklarını hatırlama kapalı", "Clipboard history is off") };
             p.center(s, BODY_W / 2.0, 118.0, 14.0, false, MUTE, 1.0, 500.0);
             return;
         }
-        p.field(&self.line, "Panoda ara", 0.0, 0.0, 300.0, 28.0, Act::Line, self.focused);
-        p.chip("Temizle", BODY_W - 74.0, 1.0, 74.0, 26.0, Act::ClipClear, false);
+        p.field(&self.line, t!("Panoda ara", "Search clipboard"), 0.0, 0.0, 300.0, 28.0, Act::Line, self.focused);
+        p.chip(t!("Temizle", "Clear"), BODY_W - 74.0, 1.0, 74.0, 26.0, Act::ClipClear, false);
         if c.shown.is_empty() {
-            p.center("Sonuç yok", BODY_W / 2.0, 118.0, 14.0, false, MUTE, 1.0, 400.0);
+            p.center(t!("Sonuç yok", "No results"), BODY_W / 2.0, 118.0, 14.0, false, MUTE, 1.0, 400.0);
         }
         let (rh, top) = (34.0, 34.0);
         let old = p.clip(0.0, top, BODY_W, BODY_H - top);
@@ -336,7 +336,7 @@ impl Ui {
                 };
                 if ok {
                     let paste = self.set.paste;
-                    let live = Live { glyph: '\u{E8C8}', text: "Yeniden kopyalandı".into(), note: if paste { "Yapıştırılıyor" } else { "Ctrl + V" }.into(), ..Default::default() };
+                    let live = Live { glyph: '\u{E8C8}', text: t!("Yeniden kopyalandı", "Copied again").into(), note: if paste { t!("Yapıştırılıyor", "Pasting") } else { "Ctrl + V" }.into(), ..Default::default() };
                     self.show_live(live, 1500);
                     if paste {
                         self.timer(T_PASTE, wait);

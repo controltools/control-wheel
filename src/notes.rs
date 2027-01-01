@@ -201,7 +201,7 @@ impl Ui {
         }
         let n = &self.notes;
         if n.body.text.is_empty() {
-            p.text("Aklındakini yaz", 16.0, 12.0 + LINE_H / 2.0, 12.5, MUTE, TEXT_W);
+            p.text(t!("Aklındakini yaz", "Write what is on your mind"), 16.0, 12.0 + LINE_H / 2.0, 12.5, MUTE, TEXT_W);
         }
         let old = p.clip(0.0, 8.0, NOTE_W, BODY_H - 16.0);
         for (i, (a, b)) in n.lines.iter().enumerate().skip(n.top).take(NOTE_ROWS) {
@@ -229,11 +229,11 @@ impl Ui {
 
         // Yapılacaklar
         let (x, w, today) = (NOTE_W + 12.0, BODY_W - NOTE_W - 12.0, today());
-        p.field(&self.line, "Yapılacak ekle: kira öde cuma", x, 0.0, w, 32.0, Act::Line, self.focused && self.write == Write::Line);
+        p.field(&self.line, t!("Yapılacak ekle: kira öde cuma", "Add a task: pay rent friday"), x, 0.0, w, 32.0, Act::Line, self.focused && self.write == Write::Line);
         let order = n.order();
         let finished = n.todo.iter().filter(|t| t.done).count();
         if order.is_empty() {
-            p.center(if finished > 0 { "Hepsi bitti" } else { "Yapılacak bir şey yok" }, x + w / 2.0, 104.0, 13.0, false, MUTE, 1.0, w);
+            p.center(if finished > 0 { t!("Hepsi bitti", "All done") } else { t!("Yapılacak bir şey yok", "Nothing to do") }, x + w / 2.0, 104.0, 13.0, false, MUTE, 1.0, w);
         }
         let (rh, top) = (27.0, 40.0);
         let bottom = if finished > 0 { 26.0 } else { 0.0 };
@@ -263,9 +263,9 @@ impl Ui {
         }
         p.c.clip = old;
         if finished > 0 {
-            let s = if n.show_done { "Bitenleri gizle".into() } else { format!("Bitenler ({finished})") };
+            let s = if n.show_done { t!("Bitenleri gizle", "Hide done").into() } else { tf!("Bitenler ({finished})", "Done ({finished})") };
             p.chip(&s, x, BODY_H - 23.0, 104.0, 23.0, Act::DoneShow, false);
-            p.chip("Bitenleri sil", x + 110.0, BODY_H - 23.0, 92.0, 23.0, Act::DoneClear, false);
+            p.chip(t!("Bitenleri sil", "Delete done"), x + 110.0, BODY_H - 23.0, 92.0, 23.0, Act::DoneClear, false);
         }
     }
 

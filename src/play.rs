@@ -120,9 +120,10 @@ impl Ui {
 
     pub fn play_done(&mut self, missed: usize) {
         let Some((name, secs)) = self.play.done.take() else { return };
-        let sub = if missed > 0 { format!("{name} · {missed} bildirim geldi") } else { name };
+        let s = crate::lang::plural(missed);
+        let sub = if missed > 0 { tf!("{name} · {missed} bildirim geldi", "{name} · {missed} notification{s}") } else { name };
         let tap = if missed > 0 { Tap::Go(Page::Toasts) } else { Tap::Close };
-        let live = Live { glyph: '\u{E7FC}', text: format!("{} oynadın", long(secs as u32)), sub, tap, tint: Some(ORANGE), ..Default::default() };
+        let live = Live { glyph: '\u{E7FC}', text: tf!("{} oynadın", "You played for {}", long(secs as u32)), sub, tap, tint: Some(ORANGE), ..Default::default() };
         self.show_or_wait(live, 9000);
     }
 }

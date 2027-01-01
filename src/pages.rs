@@ -1,6 +1,7 @@
 //! Ana sayfa, müzik, yapay zekâ ve dosya rafı.
 
 use crate::helper::{self, clock_ms, ART_PX, ICON_PX};
+use crate::lang::dec;
 use crate::launch::wide;
 use crate::lyrics::{Asked, State};
 use crate::pen::*;
@@ -128,17 +129,17 @@ const AI: [(&str, &str, (u8, u8, u8), &str); 14] = [
 pub fn date_text(short: bool) -> String {
     let n = time::today();
     let (_, m, d) = time::civil(n);
-    let (month, day) = (time::MONTHS[m as usize - 1], time::weekday(n));
+    let (month, day) = (time::month_word(m), time::weekday(n));
     if short {
-        return format!("{d} {} {}", month.chars().take(3).collect::<String>(), time::SHORT[day]);
+        return time::date_words(d, &month.chars().take(3).collect::<String>(), time::short_word(day));
     }
-    format!("{d} {month} {}", time::DAYS[day])
+    time::date_words(d, month, time::day_word(day))
 }
 
 fn size_text(b: u64) -> String {
     let gb = b as f64 / (1u64 << 30) as f64;
     if gb >= 1000.0 {
-        format!("{:.1} TB", gb / 1024.0).replace('.', ",")
+        dec(format!("{:.1} TB", gb / 1024.0))
     } else {
         format!("{gb:.0} GB")
     }
@@ -152,10 +153,10 @@ fn time_text(ms: i64) -> String {
 /// "5 dk", "3 sa", "2 gün".
 pub fn ago(secs: i64) -> String {
     match secs / 60 {
-        ..=0 => "şimdi".into(),
-        m @ 1..=59 => format!("{m} dk"),
-        m @ 60..=1439 => format!("{} sa", m / 60),
-        m => format!("{} gün", m / 1440),
+        ..=0 => t!("şimdi", "now").into(),
+        m @ 1..=59 => tf!("{m} dk", "{m} min"),
+        m @ 60..=1439 => tf!("{} sa", "{} h", m / 60),
+        m => tf!("{} gün", "{} d", m / 1440),
     }
 }
 
@@ -202,6 +203,8 @@ impl Ui {
             helper::PHONE => return self.phone_came(&String::from_utf8_lossy(&raw)),
             helper::UPDATE => return self.update_came(&String::from_utf8_lossy(&raw)),
             helper::GOT => return self.got_file(&String::from_utf8_lossy(&raw)),
+            helper::SAY => return self.say_came(&String::from_utf8_lossy(&raw)),
+            helper::CLAUDE => return self.claude_came(&String::from_utf8_lossy(&raw)),
             helper::MISSED => return self.play_done(String::from_utf8_lossy(&raw).parse().unwrap_or(0)),
             helper::ICON if !self.open => return self.live_icon(&raw),
             helper::CONVERT => return self.converted(&String::from_utf8_lossy(&raw)),
@@ -296,7 +299,7 @@ impl Ui {
             }
             helper::WEATHER => {
                 if v[0] == "hata" || v.len() < 7 {
-                    d.weather_note = v.get(1).unwrap_or(&"Hava durumu alınamadı").to_string();
+                    d.weather_note = v.get(1).unwrap_or(&t!("Hava durumu alınamadı", "Could not get the weather")).to_string();
                     return;
                 }
                 d.weather_note.clear();
@@ -333,7 +336,7 @@ impl Ui {
         let name = self.data.edit.take().unwrap_or_default().trim().to_string();
         if !name.is_empty() {
             self.data.weather = None;
-            self.data.weather_note = "Aranıyor…".into();
+            self.data.weather_note = t!("Aranıyor…", "Searching…").into();
             self.ask(&format!("sehir {name}"));
         }
     }
@@ -345,11 +348,11 @@ impl Ui {
         let city = self.set.city.as_ref().map(|c| c.name.as_str());
         if let Some(e) = &self.data.edit {
             p.rect(12.0, 10.0, w - 24.0, 28.0, 14.0, WHITE, 0.1);
-            let tw = if e.is_empty() { p.text("Şehrini yaz", 26.0, 23.5, 13.0, MUTE, 180.0) } else { p.text(e, 26.0, 23.5, 13.0, INK, 180.0) };
+            let tw = if e.is_empty() { p.text(t!("Şehrini yaz", "Type your city"), 26.0, 23.5, 13.0, MUTE, 180.0) } else { p.text(e, 26.0, 23.5, 13.0, INK, 180.0) };
             let x = if e.is_empty() { 24.5 } else { 26.0 + tw };
             p.line(x, 17.0, x, 31.0, 1.3, INK, 0.85);
             p.hot(12.0, 10.0, w - 24.0, 28.0, Act::City);
-            p.text("Enter ile kaydet", 26.0, 52.0, 11.5, MUTE, 180.0);
+            p.text(t!("Enter ile kaydet", "Enter saves it"), 26.0, 52.0, 11.5, MUTE, 180.0);
         } else if let Some(c) = city {
             let tw = p.bold(c, 16.0, 22.0, 13.5, INK, 170.0);
             p.glyph('\u{E70F}', 16.0 + tw + 13.0, 22.5, 11.0, MUTE, 0.45 + 0.55 * p.heat(Act::City));
@@ -360,11 +363,11 @@ impl Ui {
                 p.text(&format!("{}°", k.temp), 15.0, 62.0, 38.0, INK, 110.0);
                 p.sky(k.code, k.day, 198.0, 56.0, 74.0);
                 p.text(sky_name(k.code), 16.0, 96.0, 12.5, INK, 150.0);
-                p.text(&format!("Hissedilen {}°", k.feels), 16.0, 114.0, 12.0, MUTE, 150.0);
+                p.text(&tf!("Hissedilen {}°", "Feels like {}°", k.feels), 16.0, 114.0, 12.0, MUTE, 150.0);
                 let today = time::weekday(time::today());
                 for (i, (code, hi, lo)) in k.days.iter().enumerate().skip(1).take(3) {
                     let cx = 45.0 + (i - 1) as f32 * 80.0;
-                    p.center(time::SHORT[(today + i) % 7], cx, 141.0, 11.5, false, MUTE, 1.0, 60.0);
+                    p.center(time::short_word((today + i) % 7), cx, 141.0, 11.5, false, MUTE, 1.0, 60.0);
                     p.sky(*code, true, cx, 162.0, 26.0);
                     p.center(&format!("{hi}° / {lo}°"), cx, 187.0, 11.5, false, INK, 1.0, 74.0);
                 }
@@ -372,13 +375,13 @@ impl Ui {
             None if self.data.edit.is_none() => {
                 if city.is_none() && self.data.weather_note.is_empty() {
                     p.sky(2, true, w / 2.0, 72.0, 70.0);
-                    p.center("Hava durumu için", w / 2.0, 122.0, 12.5, false, MUTE, 1.0, 200.0);
-                    p.chip("Şehrini seç", w / 2.0 - 52.0, 140.0, 104.0, 28.0, Act::City, false);
+                    p.center(t!("Hava durumu için", "For the weather"), w / 2.0, 122.0, 12.5, false, MUTE, 1.0, 200.0);
+                    p.chip(t!("Şehrini seç", "Choose city"), w / 2.0 - 52.0, 140.0, 104.0, 28.0, Act::City, false);
                 } else {
-                    let s = if self.data.weather_note.is_empty() { "Hava durumu alınıyor…" } else { &self.data.weather_note };
+                    let s = if self.data.weather_note.is_empty() { t!("Hava durumu alınıyor…", "Getting the weather…") } else { &self.data.weather_note };
                     p.center(s, w / 2.0, 100.0, 12.5, false, MUTE, 1.0, 210.0);
                     if city.is_none() {
-                        p.chip("Yeniden yaz", w / 2.0 - 52.0, 122.0, 104.0, 28.0, Act::City, false);
+                        p.chip(t!("Yeniden yaz", "Type again"), w / 2.0 - 52.0, 122.0, 104.0, 28.0, Act::City, false);
                     }
                 }
             }
@@ -388,7 +391,7 @@ impl Ui {
         // Diskler ve bellek
         let x = 262.0;
         p.card(x, 0.0, 214.0, BODY_H, None);
-        p.bold("Bilgisayar", x + 16.0, 22.0, 13.5, INK, 150.0);
+        p.bold(t!("Bilgisayar", "Computer"), x + 16.0, 22.0, 13.5, INK, 150.0);
         for (i, (root, free, total)) in self.data.drives.iter().take(3).enumerate() {
             let y = 42.0 + i as f32 * 52.0;
             let disk = root.contains(':');
@@ -398,7 +401,7 @@ impl Ui {
             }
             let name = if disk { format!("Disk {}", &root[..1]) } else { root.clone() };
             p.text(&name, x + 16.0, y + 16.0, 12.5, INK, 80.0);
-            p.right(&format!("{} boş", size_text(*free)), x + 198.0, y + 16.0, 12.0, MUTE, 120.0);
+            p.right(&tf!("{} boş", "{} free", size_text(*free)), x + 198.0, y + 16.0, 12.0, MUTE, 120.0);
             let used = 1.0 - *free as f32 / *total as f32;
             p.rect(x + 16.0, y + 32.0, 182.0, 5.0, 2.5, WHITE, 0.16);
             p.rect(x + 16.0, y + 32.0, (182.0 * used).max(5.0), 5.0, 2.5, if used > 0.92 { ORANGE } else { accent() }, 1.0);
@@ -422,14 +425,14 @@ impl Ui {
         // Zamanlayıcı ve gün sayacı
         let (x, w, h) = (488.0, 164.0, 108.0);
         p.card(x, 0.0, w, h, None);
-        p.center("Zamanlayıcı", x + w / 2.0, 17.0, 13.0, true, INK, 1.0, 150.0);
+        p.center(t!("Zamanlayıcı", "Timer"), x + w / 2.0, 17.0, 13.0, true, INK, 1.0, 150.0);
         if let Some(left) = self.data.timer_left() {
             p.center(&left, x + w / 2.0, 48.0, 28.0, false, ORANGE, 1.0, 150.0);
-            p.chip("Durdur", x + 32.0, 73.0, w - 64.0, 27.0, Act::TimerStop, false);
+            p.chip(t!("Durdur", "Stop"), x + 32.0, 73.0, w - 64.0, 27.0, Act::TimerStop, false);
         } else {
             for (i, (_, n)) in TIMERS.iter().enumerate() {
                 let (bx, by) = (x + 14.0 + (i % 2) as f32 * 71.0, 32.0 + (i / 2) as f32 * 36.0);
-                p.chip(&format!("{n} dk"), bx, by, 65.0, 31.0, Act::Timer(i), false);
+                p.chip(&tf!("{n} dk", "{n} min"), bx, by, 65.0, 31.0, Act::Timer(i), false);
             }
         }
         self.draw_count(p, x, h + 8.0, w, BODY_H - h - 8.0);
@@ -465,7 +468,7 @@ impl Ui {
     pub fn draw_music(&mut self, p: &mut Pen) {
         let Some(m) = &self.data.media else {
             p.glyph('\u{EC4F}', BODY_W / 2.0, 78.0, 34.0, MUTE, 0.6);
-            let s = if self.data.media_known { "Şu an çalan bir şey yok" } else { "Müzik aranıyor…" };
+            let s = if self.data.media_known { t!("Şu an çalan bir şey yok", "Nothing is playing") } else { t!("Müzik aranıyor…", "Looking for music…") };
             p.center(s, BODY_W / 2.0, 122.0, 14.0, false, MUTE, 1.0, 400.0);
             return;
         };
@@ -526,21 +529,21 @@ impl Ui {
         // Sözler
         let mid = BODY_W / 2.0;
         if !self.set.lyrics {
-            p.chip("Şarkı sözlerini göster", mid - 90.0, 158.0, 180.0, 30.0, Act::Lyrics, false);
+            p.chip(t!("Şarkı sözlerini göster", "Show lyrics"), mid - 90.0, 158.0, 180.0, 30.0, Act::Lyrics, false);
         } else if self.data.lyrics_state == State::Waiting {
-            p.center("Sözler aranıyor…", mid, 172.0, 13.0, false, MUTE, 1.0, 400.0);
+            p.center(t!("Sözler aranıyor…", "Looking for lyrics…"), mid, 172.0, 13.0, false, MUTE, 1.0, 400.0);
         } else if self.data.lyrics_state == State::Failed {
-            p.center("Söz sitesine ulaşılamadı", mid, 150.0, 13.0, false, MUTE, 1.0, 400.0);
-            p.chip("Yeniden dene", mid - 60.0, 168.0, 120.0, 28.0, Act::Lyrics, false);
+            p.center(t!("Söz sitesine ulaşılamadı", "Could not reach the lyrics site"), mid, 150.0, 13.0, false, MUTE, 1.0, 400.0);
+            p.chip(t!("Yeniden dene", "Try again"), mid - 60.0, 168.0, 120.0, 28.0, Act::Lyrics, false);
         } else if self.data.lyrics.is_empty() {
-            p.center("Bu şarkının sözü bulunamadı", mid, 172.0, 13.0, false, MUTE, 1.0, 400.0);
+            p.center(t!("Bu şarkının sözü bulunamadı", "No lyrics found for this song"), mid, 172.0, 13.0, false, MUTE, 1.0, 400.0);
         } else {
             let i = self.data.lyrics.partition_point(|l| l.0 <= pos + 150);
             let line = |i: usize| self.data.lyrics.get(i).map_or("", |l| if l.1.is_empty() { "♪" } else { &l.1 });
             p.center(if i == 0 { "♪" } else { line(i - 1) }, mid, 160.0, 17.0, true, INK, 1.0, BODY_W - 20.0);
             p.center(line(i), mid, 187.0, 13.0, false, MUTE, 1.0, BODY_W - 20.0);
             if self.data.lyrics_state == State::Near {
-                p.center("Başka bir kaydın sözleri, zamanı kayabilir", mid, 134.0, 11.0, false, MUTE, 0.8, 400.0);
+                p.center(t!("Başka bir kaydın sözleri, zamanı kayabilir", "Lyrics from another recording, timing may drift"), mid, 134.0, 11.0, false, MUTE, 0.8, 400.0);
             }
         }
     }
@@ -665,9 +668,9 @@ impl Ui {
     pub fn draw_shelf(&mut self, p: &mut Pen) {
         let (n, fresh) = (self.set.shelf.len(), self.fresh.show);
         let phone = self.phone.show && !fresh;
-        p.chip(&if n > 0 { format!("Raf ({n})") } else { "Raf".into() }, 0.0, 1.0, 66.0, 26.0, Act::FreshShow(false), !fresh && !phone);
-        p.chip("Son inenler", 70.0, 1.0, 88.0, 26.0, Act::FreshShow(true), fresh);
-        p.chip("Telefon", 162.0, 1.0, 68.0, 26.0, Act::PhoneShow, phone);
+        p.chip(&if n > 0 { tf!("Raf ({n})", "Shelf ({n})") } else { t!("Raf", "Shelf").into() }, 0.0, 1.0, 66.0, 26.0, Act::FreshShow(false), !fresh && !phone);
+        p.chip(t!("Son inenler", "Downloads"), 70.0, 1.0, 88.0, 26.0, Act::FreshShow(true), fresh);
+        p.chip(t!("Telefon", "Phone"), 162.0, 1.0, 68.0, 26.0, Act::PhoneShow, phone);
         if phone {
             return self.draw_phone(p);
         }
@@ -677,16 +680,16 @@ impl Ui {
         if n == 0 {
             p.rect(0.0, 36.0, BODY_W, BODY_H - 36.0, 18.0, WHITE, 0.05);
             p.glyph('\u{E8B7}', BODY_W / 2.0, 92.0, 32.0, MUTE, 0.8);
-            p.center("Dosyaları buraya sürükle", BODY_W / 2.0, 132.0, 14.0, true, INK, 1.0, 400.0);
-            p.center("Başka klasöre geçince buradan sürükleyip bırakırsın", BODY_W / 2.0, 153.0, 12.0, false, MUTE, 1.0, 400.0);
+            p.center(t!("Dosyaları buraya sürükle", "Drag files here"), BODY_W / 2.0, 132.0, 14.0, true, INK, 1.0, 400.0);
+            p.center(t!("Başka klasöre geçince buradan sürükleyip bırakırsın", "Go to another folder, then drag them out from here"), BODY_W / 2.0, 153.0, 12.0, false, MUTE, 1.0, 400.0);
             return;
         }
         let m = self.set.shelf_moves;
-        p.chip("Kopyala", 258.0, 1.0, 68.0, 26.0, Act::ShelfCopy, !m);
-        p.chip("Taşı", 330.0, 1.0, 50.0, 26.0, Act::ShelfMove, m);
-        p.chip("Dönüştür", 408.0, 1.0, 74.0, 26.0, Act::ConvertShelf, false);
-        p.chip("Hepsini sürükle", 486.0, 1.0, 104.0, 26.0, Act::ShelfAll, false);
-        p.chip("Boşalt", 594.0, 1.0, 58.0, 26.0, Act::ShelfClear, false);
+        p.chip(t!("Kopyala", "Copy"), 258.0, 1.0, 68.0, 26.0, Act::ShelfCopy, !m);
+        p.chip(t!("Taşı", "Move"), 330.0, 1.0, 50.0, 26.0, Act::ShelfMove, m);
+        p.chip(t!("Dönüştür", "Convert"), 408.0, 1.0, 74.0, 26.0, Act::ConvertShelf, false);
+        p.chip(t!("Hepsini sürükle", "Drag all"), 486.0, 1.0, 104.0, 26.0, Act::ShelfAll, false);
+        p.chip(t!("Boşalt", "Empty"), 594.0, 1.0, 58.0, 26.0, Act::ShelfClear, false);
         let (cw, ch, top) = (BODY_W / COLS as f32, 84.0, 36.0);
         let old = p.clip(0.0, top, BODY_W, BODY_H - top);
         let first = self.scroll.floor().max(0.0) as usize * COLS;
@@ -754,7 +757,7 @@ impl Ui {
     }
 
     pub fn page_act(&mut self, a: Act) {
-        let opening = |text: &str, glyph: char| Live { icon: None, glyph, text: text.into(), note: "Açılıyor".into(), ..Default::default() };
+        let opening = |text: &str, glyph: char| Live { icon: None, glyph, text: text.into(), note: t!("Açılıyor", "Opening").into(), ..Default::default() };
         match a {
             Act::City => {
                 if self.data.edit.is_none() {
@@ -818,22 +821,24 @@ impl Ui {
                 self.set.shelf_moves = a == Act::ShelfMove;
                 self.save_settings();
             }
-            Act::Day(_) | Act::Month(_) | Act::RemindDrop(_) | Act::CalLink => self.calendar_act(a),
+            Act::Day(_) | Act::Month(_) | Act::RemindDrop(_) | Act::Join(_) | Act::CalLink => self.calendar_act(a),
             Act::Toast(_) | Act::ToastClear | Act::ToastCenter => self.toasts_act(a),
             Act::Convert(_) | Act::ConvertStop | Act::ConvertClear | Act::ConvertShow | Act::ConvertShelf => self.tools_act(a),
             Act::Shot(_) | Act::ShotNew | Act::ShotFolder => self.tools_act(a),
-            Act::PhoneShow | Act::PhoneOff | Act::PhoneWall => self.phone_act(a),
+            Act::PhoneShow | Act::PhoneOff | Act::PhoneWall | Act::PhoneText => self.phone_act(a),
+            Act::ClaudeYes | Act::ClaudeNo | Act::ClaudeSkip => self.claude_act(a),
             Act::Fresh(_) | Act::FreshShow(_) | Act::FreshFolder => self.fresh_act(a),
             Act::OffMode(_) | Act::Off(_) | Act::OffMore | Act::OffStop | Act::PickText | Act::PickColor | Act::Film | Act::FilmSound | Act::FilmMic | Act::NetTest => self.kit_act(a),
             Act::WallSection(_) | Act::Wall(_) | Act::WallUndo | Act::WallDaily => self.walls_act(a),
             Act::Clip(_) | Act::ClipPin(_) | Act::ClipDrop(_) | Act::ClipClear => self.clips_act(a),
             Act::Quick(_) | Act::Mixer | Act::MixBack | Act::Output(_) | Act::AppMute(_) => self.panel_act(a),
             Act::Session(i) => self.ask(&format!("oturum {i}")),
-            Act::OptBack | Act::OptSection(_) | Act::Opt(_) | Act::Color(_) | Act::TabShow(_) | Act::Quiet(_) | Act::QuietTo(_) | Act::Rescan | Act::Unhide | Act::Update | Act::Quit => self.options_act(a),
+            Act::OptBack | Act::OptSection(_) | Act::Opt(_) | Act::Color(_) | Act::TabShow(_) | Act::Quiet(_) | Act::QuietTo(_) | Act::Rescan | Act::Unhide | Act::Update | Act::Hotkey | Act::Screen | Act::Lang | Act::Quit => self.options_act(a),
             Act::Sort(_) | Act::Row(_) | Act::End(_) => self.tasks_act(a),
             Act::UsageDay(_) | Act::UsageWeek | Act::UsageClear | Act::UsageOn => self.usage_act(a),
             Act::Todo(_) | Act::TodoDrop(_) | Act::DoneShow | Act::DoneClear => self.notes_act(a),
-            _ => {}
+            // Bunları ui.rs kendi görür. Joker kol yok: yeni düğme unutulursa derleyici söyler.
+            Act::Tab(_) | Act::Seek | Act::Volume | Act::Bright | Act::Field | Act::Clear | Act::Tile(_) | Act::ShelfAll | Act::AppVol(_) | Act::Gear | Act::Line | Act::Upcoming | Act::Note | Act::Later | Act::Other | Act::Got => {}
         }
     }
 

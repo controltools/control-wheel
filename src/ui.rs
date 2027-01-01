@@ -3,7 +3,9 @@
 //! Dururken yalnızca dakikada bir saat yenilenir. Hareket yokken hiçbir çizim yapılmaz.
 
 use crate::apps::Apps;
+use crate::battery::Battery;
 use crate::calendar::{Agenda, AGENDA_ROWS};
+use crate::claude::{Claude, CLAUDE_ROWS};
 use crate::clips::{Clips, CLIP_ROWS};
 use crate::count::Count;
 use crate::dnd;
@@ -12,7 +14,8 @@ use crate::edit::Edit;
 use crate::fresh::Fresh;
 use crate::helper::Helper;
 use crate::kit::Kit;
-use crate::launch::{front, process_path, unlock_foreground, wide};
+use crate::lang::Two;
+use crate::launch::{bring, front, process_path, unlock_foreground, wide};
 use crate::notes::{Notes, TODO_ROWS};
 use crate::notify::{Playing, TOAST_ROWS};
 use crate::options::Options;
@@ -22,6 +25,7 @@ use crate::pen::*;
 use crate::phone::Phone;
 use crate::play::Play;
 use crate::rec::Rec;
+use crate::screen;
 use crate::store::{Config, Index, Settings};
 use crate::tasks::{Tasks, TASK_ROWS};
 use crate::tools::{Tools, SHOT_ROWS};
@@ -103,6 +107,7 @@ const ALARM_MS: u32 = 15_000;
 /// İki satırlı ve düğmeli bildirimlerin eni.
 const LIVE_WIDE: f32 = 340.0;
 const LIVE_BUTTON: f32 = 390.0;
+const LIVE_BUTTONS: f32 = 470.0;
 const LIVE_H: f32 = 46.0;
 /// Sayfaların çizildiği alan, panelin sol üst köşesine göre.
 const BODY: (f32, f32) = (14.0, 50.0);
@@ -128,6 +133,8 @@ pub enum Page {
     Panel,
     /// Sekmesi yoktur; hızlı ayarlardan açılır.
     Settings,
+    /// Sekmesi yoktur; Claude Code izin isteyince açılır.
+    Claude,
 }
 
 /// Klavyeden gelenin nereye yazılacağı.
@@ -138,23 +145,23 @@ pub enum Write {
     Note,
 }
 
-/// Adlar ayarlarda görünür ve gizlenen sekmeler bu adla kaydedilir.
-pub const PAGES: [(Page, char, &str); 15] = [
-    (Page::Home, '\u{E80F}', "Ana sayfa"),
-    (Page::Music, '\u{EC4F}', "Müzik"),
-    (Page::Apps, '\u{F0E2}', "Uygulamalar"),
-    (Page::Ai, '\u{E99A}', "Yapay zekâ"),
-    (Page::Calendar, '\u{E787}', "Takvim"),
-    (Page::Notes, '\u{E70B}', "Notlar"),
-    (Page::Shelf, '\u{E8B7}', "Dosya rafı"),
-    (Page::Tools, '\u{E8AB}', "Dönüştür"),
-    (Page::Kit, '\u{E90F}', "Araçlar"),
-    (Page::Walls, '\u{E91B}', "Duvar kağıdı"),
-    (Page::Tasks, '\u{E9D9}', "Görevler"),
-    (Page::Usage, '\u{E916}', "Ekran süresi"),
-    (Page::Clips, '\u{E77F}', "Pano"),
-    (Page::Toasts, '\u{EA8F}', "Bildirimler"),
-    (Page::Panel, '\u{E713}', "Hızlı ayarlar"),
+/// Adlar ayarlarda görünür; gizlenen sekmeler Türkçe adla kaydedilir.
+pub const PAGES: [(Page, char, Two); 15] = [
+    (Page::Home, '\u{E80F}', ("Ana sayfa", "Home")),
+    (Page::Music, '\u{EC4F}', ("Müzik", "Music")),
+    (Page::Apps, '\u{F0E2}', ("Uygulamalar", "Apps")),
+    (Page::Ai, '\u{E99A}', ("Yapay zekâ", "AI")),
+    (Page::Calendar, '\u{E787}', ("Takvim", "Calendar")),
+    (Page::Notes, '\u{E70B}', ("Notlar", "Notes")),
+    (Page::Shelf, '\u{E8B7}', ("Dosya rafı", "File shelf")),
+    (Page::Tools, '\u{E8AB}', ("Dönüştür", "Convert")),
+    (Page::Kit, '\u{E90F}', ("Araçlar", "Tools")),
+    (Page::Walls, '\u{E91B}', ("Duvar kağıdı", "Wallpaper")),
+    (Page::Tasks, '\u{E9D9}', ("Görevler", "Tasks")),
+    (Page::Usage, '\u{E916}', ("Ekran süresi", "Screen time")),
+    (Page::Clips, '\u{E77F}', ("Pano", "Clipboard")),
+    (Page::Toasts, '\u{EA8F}', ("Bildirimler", "Notifications")),
+    (Page::Panel, '\u{E713}', ("Hızlı ayarlar", "Quick settings")),
 ];
 
 /// Hedefe yaylanarak giden değer.
@@ -219,7 +226,7 @@ impl Drop for Surface {
 }
 
 /// Kapalı adadaki bildirime tıklayınca ne olacağı.
-#[derive(Default)]
+#[derive(Default, PartialEq, Debug)]
 pub enum Tap {
     #[default]
     Close,
@@ -228,6 +235,10 @@ pub enum Tap {
     File(String),
     /// Kaydedilen video: sürüklenir, tıklanınca izlenir.
     Play(String),
+    /// Bildirimi gönderen program: kimliği ve adı.
+    App(String, String),
+    /// Öne getirilecek pencere.
+    Front(isize),
 }
 
 /// Ada kapalıyken kısa süre görünen bildirim.
@@ -247,6 +258,8 @@ pub struct Live {
     pub bar: Option<f32>,
     /// Sağdaki düğme: ertele ya da vazgeç.
     pub later: Option<Later>,
+    /// Onun solundaki ikinci düğme.
+    pub other: Option<Later>,
     pub tap: Tap,
 }
 
@@ -285,6 +298,8 @@ pub struct Ui {
     /// Kare başına beklenen ekran yenilemesi.
     skip: u32,
     pub area: RECT,
+    /// Adanın durduğu ekran.
+    home: isize,
     surface: Option<Surface>,
     words: Vec<(String, u32, Text)>,
     hot: Vec<Hot>,
@@ -320,6 +335,8 @@ pub struct Ui {
     pub rec: Rec,
     pub play: Play,
     pub update: crate::update::Step,
+    pub battery: Battery,
+    pub claude: Claude,
     /// Mikrofonu ve kamerayı kullananlar: kamera mı, program.
     pub eyes: Vec<(bool, String)>,
     /// Çalmakta olan uyarı sesi.
@@ -423,6 +440,7 @@ impl Ui {
             scale: 1.0,
             skip: 1,
             area: RECT::default(),
+            home: 0,
             surface: None,
             words: Vec::new(),
             hot: Vec::new(),
@@ -455,6 +473,8 @@ impl Ui {
             rec: Rec::default(),
             play: Play::default(),
             update: Default::default(),
+            battery: Battery::default(),
+            claude: Claude::default(),
             eyes: Vec::new(),
             bell: None,
             line: Edit::default(),
@@ -521,7 +541,7 @@ impl Ui {
     /// Sağ uçtaki kapanma işareti, mikrofon ve kamera noktalarının yeri.
     fn signs_w(&self) -> f32 {
         let dot = |cam: bool| if self.eyes.iter().any(|e| e.0 == cam) { 11.0 } else { 0.0 };
-        dot(false) + dot(true) + if self.kit.waiting() { 18.0 } else { 0.0 } + if self.phone.on() { 18.0 } else { 0.0 } + self.rec_w()
+        dot(false) + dot(true) + if self.kit.waiting() { 18.0 } else { 0.0 } + if self.phone.on() { 18.0 } else { 0.0 } + if self.claude.waiting() { 18.0 } else { 0.0 } + self.rec_w()
     }
 
     /// Kayıt noktası ve süresinin yeri.
@@ -536,6 +556,7 @@ impl Ui {
 
     fn live_w(&self) -> f32 {
         match &self.live {
+            Some(l) if l.other.is_some() => LIVE_BUTTONS,
             Some(l) if l.later.is_some() => LIVE_BUTTON,
             Some(l) if !l.sub.is_empty() => LIVE_WIDE,
             _ => LIVE_W,
@@ -571,7 +592,7 @@ impl Ui {
         }
         let (w, h) = match need {
             0 => (REST_W + 200.0, REST_Y + REST_H + 7.0),
-            1 => (WORDS_W + 40.0, REST_Y + LIVE_H + 12.0),
+            1 => (LIVE_BUTTONS + 40.0, REST_Y + LIVE_H + 12.0),
             _ => (PANEL_W + 2.0 * GLOW, REST_Y + PANEL_H + GLOW + 6.0),
         };
         self.surface = None;
@@ -751,6 +772,7 @@ impl Ui {
                 Page::Walls => self.draw_walls(&mut p),
                 Page::Panel => self.draw_panel(&mut p),
                 Page::Settings => self.draw_options(&mut p),
+                Page::Claude => self.draw_claude(&mut p),
             }
         }
         self.words = words;
@@ -776,6 +798,10 @@ impl Ui {
         }
         if self.phone.on() {
             p.glyph('\u{E8EA}', edge - 6.0, h / 2.0, 12.0, accent(), 1.0);
+            edge -= 18.0;
+        }
+        if self.claude.waiting() {
+            p.glyph('\u{E99A}', edge - 6.0, h / 2.0, 12.0, ORANGE, 1.0);
             edge -= 18.0;
         }
         if self.rec.on() {
@@ -833,16 +859,18 @@ impl Ui {
             None => p.glyph(l.glyph, left + 25.0, cy, 18.0, l.tint.unwrap_or(if l.alarm { ORANGE } else { accent() }), 1.0),
         }
         let mut end = 18.0;
-        let (button, note, c) = match l.later {
-            Some(Later::Off) => ("Vazgeç", self.kit.left(), ORANGE),
-            Some(Later::Film) => ("Bitir", self.rec.time(), INK),
-            Some(Later::Update) => ("Güncelle", l.note.clone(), MUTE),
-            _ => ("5 dk ertele", l.note.clone(), MUTE),
+        let (note, c) = match l.later {
+            Some(Later::Off) => (self.kit.left(), ORANGE),
+            Some(Later::Film) => (self.rec.time(), INK),
+            _ => (l.note.clone(), MUTE),
         };
-        if l.later.is_some() {
+        for (what, act) in [(&l.later, Act::Later), (&l.other, Act::Other)] {
+            let Some(what) = what else { continue };
+            let button = what.name();
             let w = if button.chars().count() > 8 { 98.0 } else { 78.0 };
-            p.chip(button, -left - w - 9.0, cy - 14.0, w, 28.0, Act::Later, true);
-            end = w + 20.0;
+            let x = if act == Act::Later { 9.0 } else { end - 5.0 };
+            p.chip(button, -left - w - x, cy - 14.0, w, 28.0, act, act == Act::Later);
+            end = w + x + 11.0;
         }
         let note = p.right(&note, -left - end, cy - 0.5, 12.5, c, 100.0);
         match l.bar {
@@ -861,8 +889,8 @@ impl Ui {
         }
     }
 
-    fn tabs(&self) -> Vec<(Page, char, &'static str)> {
-        PAGES.iter().filter(|p| !self.set.tabs_off.iter().any(|t| t == p.2)).copied().collect()
+    fn tabs(&self) -> Vec<(Page, char, Two)> {
+        PAGES.iter().filter(|p| !self.set.tabs_off.iter().any(|t| t == p.2 .0)).copied().collect()
     }
 
     /// Ayarlar, hızlı ayarlar sekmesinin altındadır.
@@ -936,19 +964,36 @@ impl Ui {
 
     // ---- açma, kapama, sayfa ----
 
-    /// Ana ekranı ve ölçeğini okur; çözünürlük değişince yeniden çağrılır.
-    fn place(&mut self) {
+    /// Adanın duracağı ekran, alanı ve ölçeği.
+    fn measure(&self) -> (isize, RECT, f32) {
+        let Some(s) = screen::home(&self.set.screen) else { return (self.home, self.area, self.scale) };
+        let (mut dx, mut dy) = (96, 96);
         unsafe {
-            let mon = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
-            let mut m = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-            let _ = GetMonitorInfoW(mon, &mut m);
-            let (mut dx, mut dy) = (96, 96);
-            let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
-            self.area = m.rcMonitor;
+            let _ = GetDpiForMonitor(HMONITOR(s.id as _), MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+        }
+        let [left, top, right, bottom] = s.area;
+        (s.id, RECT { left, top, right, bottom }, dx as f32 / 96.0)
+    }
+
+    /// Ada fareyi izliyorsa farenin geçtiği ekrana taşınır. Açıkken ve haber gösterirken yerinde durur.
+    pub fn follow(&mut self) {
+        if self.full || !self.resting() || self.set.screen != screen::MOUSE {
+            return;
+        }
+        if screen::home(screen::MOUSE).is_some_and(|s| s.id != self.home) {
+            self.place();
+            // Gidilen ekranda oyun olabilir.
+            self.front_changed();
+        }
+    }
+
+    /// Ekranı ve ölçeğini okur; çözünürlük ya da ekran seçimi değişince yeniden çağrılır.
+    pub fn place(&mut self) {
+        (self.home, self.area, self.scale) = self.measure();
+        unsafe {
             let dc = GetDC(None);
             self.skip = (GetDeviceCaps(Some(dc), VREFRESH) as u32 / 100).clamp(1, 4);
             ReleaseDC(None, dc);
-            self.scale = dx as f32 / 96.0;
         }
         self.words.clear();
         self.surface = None;
@@ -962,7 +1007,10 @@ impl Ui {
 
     /// Adayı duruma en uygun sayfada açar.
     fn open_here(&mut self, focus: bool) {
-        let page = if self.open {
+        self.follow();
+        let page = if self.claude.waiting() {
+            Page::Claude
+        } else if self.open {
             self.page
         } else if cfg!(feature = "dev") && std::env::var_os("DENEME_ANA").is_some() {
             Page::Home
@@ -973,7 +1021,12 @@ impl Ui {
         self.open(page, focus);
     }
 
-    fn open(&mut self, page: Page, focus: bool) {
+    /// Kısayol: açıksa kapatır, değilse yazmaya hazır açar.
+    fn hotkey(&mut self) {
+        if self.open && self.focused { self.close() } else { self.open_here(true) }
+    }
+
+    pub fn open(&mut self, page: Page, focus: bool) {
         if self.full {
             return;
         }
@@ -1111,6 +1164,7 @@ impl Ui {
             Page::Panel => self.enter_panel(),
             Page::Settings => self.enter_options(),
             Page::Clips => self.clips_show(),
+            Page::Claude => self.claude_seen(),
             _ => {}
         }
         self.beat();
@@ -1118,6 +1172,7 @@ impl Ui {
 
     /// Kaçırılmaması gereken uyarı. Şu an gösterilemiyorsa sıraya girer.
     pub fn alarm(&mut self, live: Live) {
+        self.follow();
         if self.full || self.alarmed() || self.typing() {
             self.waiting.push(live);
         } else {
@@ -1127,6 +1182,7 @@ impl Ui {
 
     /// Acelesi olmayan ama kaçmaması gereken haber.
     pub fn show_or_wait(&mut self, live: Live, ms: u32) {
+        self.follow();
         if self.full || self.open || self.alarmed() {
             self.waiting.push(live);
         } else {
@@ -1137,10 +1193,20 @@ impl Ui {
     /// Ne olursa olsun hemen gösterilir; bakılmamış uyarı sıraya döner.
     pub fn interrupt(&mut self, live: Live, ms: u32) {
         self.shut();
+        self.keep_alarm();
+        self.show_live(live, ms);
+    }
+
+    /// Yerine başka bir şey gelecek olan uyarıyı sıraya geri koyar.
+    pub fn keep_alarm(&mut self) {
         if let Some(l) = self.live.take().filter(|l| l.alarm && l.later != Some(Later::Off)) {
             self.waiting.insert(0, l);
         }
-        self.show_live(live, ms);
+    }
+
+    /// Sırada bekleyen, uyarı olmayan haberler.
+    pub fn waiting_news(&self) -> usize {
+        self.waiting.iter().filter(|l| !l.alarm).count()
     }
 
     /// Kapanma uyarısını kaldırır.
@@ -1166,7 +1232,7 @@ impl Ui {
     /// Kapalı adaya haber veren süreci ayarlara göre başlatır ya da durdurur.
     pub fn rewatch(&mut self) {
         self.timer(T_WATCH, 0);
-        let jobs = [(self.set.music, "muzik"), (self.set.music && self.set.words, "sozler"), (self.set.levels, "ses"), (self.set.toasts, "bildirim"), (self.set.eyes, "goz"), (self.set.fresh, "inen")];
+        let jobs = [(self.set.music, "muzik"), (self.set.music && self.set.words, "sozler"), (self.set.levels, "ses"), (self.set.toasts, "bildirim"), (self.set.eyes, "goz"), (self.set.fresh, "inen"), (self.set.caps, "caps")];
         let want = if self.full { String::new() } else { jobs.iter().filter(|j| j.0).map(|j| j.1).collect::<Vec<_>>().join(",") };
         if want == self.watching {
             return;
@@ -1179,6 +1245,14 @@ impl Ui {
         }
         self.watching = want;
         self.wake();
+    }
+
+    /// Yardımcı süreçleri kapatır; gerektikçe yeniden başlarlar.
+    pub fn renew_helpers(&mut self) {
+        self.helper = None;
+        self.watcher = None;
+        self.watching.clear();
+        self.rewatch();
     }
 
     pub fn next_waiting(&mut self) {
@@ -1392,7 +1466,7 @@ impl Ui {
         self.wake();
     }
 
-    fn typing(&self) -> bool {
+    pub fn typing(&self) -> bool {
         let written = self.data.edit.as_ref().is_some_and(|e| !e.is_empty()) || !self.line.text.is_empty();
         self.open && self.focused && (written || self.write == Write::Note || self.apps.typing())
     }
@@ -1446,7 +1520,12 @@ impl Ui {
             return if self.rec.on() { self.rec_show(2500) } else { self.open_here(false) };
         };
         self.wake();
-        if let (Some(Act::Later), Some(what)) = (on, l.later.take()) {
+        let what = match on {
+            Some(Act::Later) => l.later.take(),
+            Some(Act::Other) => l.other.take(),
+            _ => None,
+        };
+        if let Some(what) = what {
             self.hush();
             return self.postpone(what);
         }
@@ -1458,7 +1537,12 @@ impl Ui {
         match l.tap {
             Tap::Close => self.next_waiting(),
             Tap::Go(page) => self.open(page, false),
-            Tap::Play(f) => self.launch("git", &f, Live { glyph: '\u{E714}', text: "Video açılıyor".into(), ..Default::default() }),
+            Tap::App(id, name) => self.open_app(&id, name),
+            Tap::Front(w) => {
+                unsafe { bring(HWND(w as _)) };
+                self.next_waiting();
+            }
+            Tap::Play(f) => self.launch("git", &f, Live { glyph: '\u{E714}', text: t!("Video açılıyor", "Opening the video").into(), ..Default::default() }),
             Tap::File(_) => {
                 self.phone.show = false;
                 self.fresh.show = true;
@@ -1510,6 +1594,7 @@ impl Ui {
             Page::Toasts => self.toast_count() as f32 - TOAST_ROWS,
             Page::Tools => self.shot_rows() - SHOT_ROWS,
             Page::Walls => self.walls.count() - WALL_ROWS,
+            Page::Claude => self.claude.rows() - CLAUDE_ROWS,
             _ => 0.0,
         };
         self.scroll_to = (self.scroll_to - n as f32).clamp(0.0, max.max(0.0));
@@ -1683,6 +1768,7 @@ impl Ui {
     // ---- saat ve süre ----
 
     fn tock(&mut self) {
+        self.follow();
         self.data.clock = clock_text();
         self.check_due();
         self.count_usage();
@@ -1725,13 +1811,14 @@ impl Ui {
     fn timer_done(&mut self) {
         self.start_timer(None);
         self.ring();
-        self.alarm(Live { glyph: '\u{E823}', text: "Süre doldu".into(), note: clock_text(), alarm: true, later: Some(Later::Timer), ..Default::default() });
+        self.alarm(Live { glyph: '\u{E823}', text: t!("Süre doldu", "Time is up").into(), note: clock_text(), alarm: true, later: Some(Later::Timer), ..Default::default() });
     }
 
     // ---- öndeki pencere ----
 
     pub fn front_changed(&mut self) {
-        let (full, big) = unsafe { front_state(self.hwnd) }.unwrap_or((self.full, self.big));
+        self.follow();
+        let (full, big) = unsafe { front_state(self.hwnd, self.home) }.unwrap_or((self.full, self.big));
         // Kapanma uyarısı filmin ya da oyunun üstünde de görünür.
         let full = full && !self.kit.warned;
         self.play_check();
@@ -1750,6 +1837,7 @@ impl Ui {
                 self.waiting.insert(0, l);
             }
             self.full = true;
+            self.claude_off();
             self.play_on();
             self.timer(T_CLOCK, 0);
             self.timer(T_DWELL, 0);
@@ -1818,7 +1906,7 @@ impl Ui {
 
 /// Öndeki pencere ekranı tamamen kaplıyor mu, büyütülmüş mü? Kabuk pencerelerinde `None`:
 /// son durum geçerli kalır.
-unsafe fn front_state(own: HWND) -> Option<(bool, bool)> {
+unsafe fn front_state(own: HWND, home: isize) -> Option<(bool, bool)> {
     let w = front();
     if w.is_invalid() || w == own {
         // Denemede sahte oyun kapanınca tam ekran da biter.
@@ -1827,7 +1915,7 @@ unsafe fn front_state(own: HWND) -> Option<(bool, bool)> {
     let mut r = RECT::default();
     let _ = GetWindowRect(w, &mut r);
     let mon = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
-    if mon != MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) {
+    if mon.0 as isize != home {
         return Some((false, false));
     }
     let mut m = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -1909,7 +1997,7 @@ unsafe fn popup(hwnd: HWND, items: &[Item]) -> usize {
 
 unsafe fn main_menu(hwnd: HWND) {
     let _ = SetForegroundWindow(hwnd);
-    let items = [Item::Cmd(M_OPEN, "Adayı aç".into()), Item::Cmd(M_SET, "Ada ayarları".into()), Item::Line, Item::Cmd(M_QUIT, "Çıkış".into())];
+    let items = [Item::Cmd(M_OPEN, t!("Adayı aç", "Open island").into()), Item::Cmd(M_SET, t!("Ada ayarları", "Island settings").into()), Item::Line, Item::Cmd(M_QUIT, t!("Çıkış", "Quit").into())];
     match popup(hwnd, &items) {
         M_OPEN => {
             with(|u| u.open_here(true));
@@ -2113,7 +2201,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, l: LPARAM) -> LRES
             T_LIVE => {
                 with(|u| {
                     // Düğmeye uzanılmışken ya da dosya tutulmuşken kaybolmasın.
-                    let held = u.live.as_ref().is_some_and(|l| (l.later.is_some() && u.over == Some(Act::Later)) || (l.later == Some(Later::Film) && u.mouse.is_some())) || u.press.is_some();
+                    let held = u.live.as_ref().is_some_and(|l| matches!(u.over, Some(Act::Later | Act::Other)) || (l.later == Some(Later::Film) && u.mouse.is_some())) || u.press.is_some();
                     if held {
                         return u.timer(T_LIVE, 2000);
                     }
@@ -2177,7 +2265,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, l: LPARAM) -> LRES
             if wp.0 == 2 {
                 with(|u| {
                     let l = u.live.as_ref().map_or("-".into(), |l| format!("{}|{}|{}|{:?}|simge {}", l.text, l.sub, l.note, l.later, l.icon.as_ref().map_or(0, Vec::len)));
-                    let page = PAGES.iter().find(|p| p.0 == u.page).map_or("Ayarlar", |p| p.2);
+                    let page = PAGES.iter().find(|p| p.0 == u.page).map_or("Ayarlar", |p| p.2 .0);
                     let s = format!("acik {} sayfa {page} tam {} bekleyen {}\nhaber {l}\ngoz {:?}\narac {}\nek {} | {} | {} | {}\nsoz {}\ndugme {}", u.open, u.full, u.waiting.len(), u.eyes, u.kit.state(), u.count.state(), u.phone.state(), u.rec.state(), u.apps_state(), u.lyrics_state(), u.update_label().0);
                     let _ = std::fs::write(crate::store::data_dir().join("durum.txt"), s);
                 });
@@ -2257,13 +2345,24 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, l: LPARAM) -> LRES
             SetCursor(LoadCursorW(None, if text == Some(true) { IDC_IBEAM } else { IDC_ARROW }).ok());
             return LRESULT(1);
         }
+        WM_HOTKEY => {
+            with(|u| u.hotkey());
+        }
         WM_DISPLAYCHANGE | WM_DPICHANGED => {
             with(|u| {
+                // Ada başka ölçekli bir ekrana geçince de gelir; o zaman zaten ölçülmüştür.
+                if msg == WM_DPICHANGED && u.measure() == (u.home, u.area, u.scale) {
+                    return;
+                }
                 u.close();
                 if !u.full {
                     u.place();
                 }
             });
+        }
+        WM_POWERBROADCAST if matches!(wp.0 as u32, PBT_POWERSETTINGCHANGE | PBT_APMPOWERSTATUSCHANGE) => {
+            with(|u| u.battery_changed());
+            return LRESULT(1);
         }
         // Saat elle değişti ya da bilgisayar uykudan uyandı.
         WM_TIMECHANGE | WM_POWERBROADCAST => {
@@ -2292,6 +2391,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, l: LPARAM) -> LRES
                 u.watcher = None;
                 u.hush_off();
                 u.phone_off();
+                u.claude_off();
                 u.rec_finish();
                 u.hush();
             });
@@ -2357,6 +2457,7 @@ pub fn run() {
         };
         let mut ui = Ui::new(hwnd);
         crate::pen::set_accent(ui.set.accent);
+        crate::lang::set(ui.set.english);
         ui.refresh_index();
         ui.tray(true);
         ui.place();
@@ -2368,12 +2469,17 @@ pub fn run() {
         if !crate::store::Settings::path().exists() {
             // İlk açılış: nasıl kullanılacağı bir kez söylenir.
             ui.save_settings();
-            ui.show_live(Live { glyph: '\u{E8B0}', text: "Control Wheel hazır".into(), sub: "Fareyle üstüne gel, ada açılsın".into(), tap: Tap::Go(Page::Home), ..Default::default() }, 12_000);
+            ui.show_live(Live { glyph: '\u{E8B0}', text: t!("Control Wheel hazır", "Control Wheel is ready").into(), sub: t!("Fareyle üstüne gel, ada açılsın", "Move the mouse over it to open").into(), tap: Tap::Go(Page::Home), ..Default::default() }, 12_000);
         }
         match std::env::args().nth(1).as_deref() {
             Some("--yenilendi") => ui.after_update(true),
             Some("--geri") => ui.after_update(false),
             _ => {}
+        }
+        ui.set_hotkey();
+        if ui.set.claude && !crate::claude::keep() {
+            ui.set.claude = false;
+            ui.save_settings();
         }
         if crate::hush::left_over() {
             // Oyun sürerken bilgisayar birden kapanmış; sesler geri yüklenir.
@@ -2381,6 +2487,8 @@ pub fn run() {
         }
         UI.with(|u| *u.borrow_mut() = Some(ui));
         dnd::register(hwnd);
+        crate::battery::listen(hwnd);
+        with(|u| u.battery_changed());
         let _ = AddClipboardFormatListener(hwnd);
         SHELL_HOOK.store(RegisterWindowMessageW(w!("SHELLHOOK")), Relaxed);
         let _ = RegisterShellHookWindow(hwnd);
@@ -2520,13 +2628,13 @@ pub fn render_samples(dir: &str) {
     u.panel.mixing = true;
     settle(&mut u, "t9", 40);
     u.page = Page::Settings;
-    for i in 0..5 {
+    for i in 0..6 {
         u.sample_options(i);
         settle(&mut u, &format!("o{i}"), 40);
     }
     u.sample_update(true);
     u.sample_options(4);
-    settle(&mut u, "o5", 40);
+    settle(&mut u, "o8", 40);
     u.sample_update(false);
     u.sample_lyrics(true);
     u.page = Page::Music;
@@ -2534,14 +2642,24 @@ pub fn render_samples(dir: &str) {
     u.sample_lyrics(false);
     settle(&mut u, "o7", 40);
     u.sample_options(0);
+    for step in [0, 1] {
+        u.sample_claude(step);
+        settle(&mut u, &format!("p{step}"), 40);
+    }
     u.page = Page::Apps;
     u.open = false;
+    u.playing.on = false;
+    settle(&mut u, "p3", 200);
+    u.playing.on = true;
+    u.sample_claude(2);
     u.apps.leave();
     u.live = Some(Live { glyph: '\u{E823}', text: "Süre doldu".into(), note: "18:24".into(), alarm: true, later: Some(Later::Timer), ..Default::default() });
     settle(&mut u, "a-bildirim", 200);
     u.live = Some(Live { glyph: '\u{EA8F}', text: "Diş hekimini ara ve randevu saatini sor".into(), note: "18:24".into(), alarm: true, later: Some(Later::Remind(String::new())), ..Default::default() });
     settle(&mut u, "d1", 200);
     u.sample_kit(1);
+    u.live = Some(Live { glyph: '\u{EA8F}', text: "Tasarım toplantısı".into(), note: "18:30".into(), alarm: true, later: Some(Later::Join(String::new())), other: Some(Later::Remind(String::new())), ..Default::default() });
+    settle(&mut u, "d13", 200);
     u.live = Some(Live { glyph: '\u{E7E8}', text: "Bilgisayar kapanacak".into(), alarm: true, later: Some(Later::Off), ..Default::default() });
     settle(&mut u, "d2", 200);
     u.live = Some(Live { glyph: '\u{E896}', text: "Yeni sürüm hazır".into(), note: "9.9.9".into(), later: Some(Later::Update), ..Default::default() });

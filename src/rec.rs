@@ -61,7 +61,7 @@ impl Ui {
     pub fn rec_stop(&mut self) {
         if let Some(l) = self.rec.link.take() {
             drop(l);
-            self.show_live(Live { glyph: '\u{E714}', text: "Video hazırlanıyor".into(), ..Default::default() }, 15_000);
+            self.show_live(Live { glyph: '\u{E714}', text: t!("Video hazırlanıyor", "Preparing the video").into(), ..Default::default() }, 15_000);
         }
         self.rec_over();
     }
@@ -84,7 +84,7 @@ impl Ui {
 
     /// Süreyi ve bitirme düğmesini gösterir.
     pub fn rec_show(&mut self, ms: u32) {
-        let live = Live { glyph: '\u{E7C8}', tint: Some(RED), text: "Kaydediliyor".into(), later: Some(Later::Film), tap: Tap::Go(Page::Home), ..Default::default() };
+        let live = Live { glyph: '\u{E7C8}', tint: Some(RED), text: t!("Kaydediliyor", "Recording").into(), later: Some(Later::Film), tap: Tap::Go(Page::Home), ..Default::default() };
         self.show_live(live, ms);
         self.beat();
     }
@@ -98,7 +98,7 @@ impl Ui {
             }
             "bitti" | "doldu" => {
                 self.rec_over();
-                let sub = if kind == "doldu" { "Disk dolduğu için kayıt durdu" } else { "Kaydedildi · tıkla izle ya da tutup sürükle" };
+                let sub = if kind == "doldu" { t!("Disk dolduğu için kayıt durdu", "Stopped because the disk is full") } else { t!("Kaydedildi · tıkla izle ya da tutup sürükle", "Saved · click to watch or drag it") };
                 self.show_live(Live { glyph: '\u{E714}', text: file_name(val).into(), sub: sub.into(), tap: Tap::Play(val.into()), ..Default::default() }, 8000);
             }
             "hata" => {

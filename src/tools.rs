@@ -94,7 +94,7 @@ impl Ui {
                 self.tools.done = Some((ok, all, v.get(3).unwrap_or(&"").to_string()));
                 // Sayfaya bakılmıyorsa kapalı adada haber verilir.
                 if !self.open {
-                    let text = if ok > 0 { "Dönüştürme bitti" } else { "Dönüştürülemedi" };
+                    let text = if ok > 0 { t!("Dönüştürme bitti", "Conversion finished") } else { t!("Dönüştürülemedi", "Could not convert") };
                     self.brief(Live { glyph: '\u{E8AB}', text: text.into(), note: format!("{ok}/{all}"), ..Default::default() }, 4000);
                 }
             }
@@ -110,36 +110,36 @@ impl Ui {
     fn draw_convert(&self, p: &mut Pen) {
         let (w, t) = (316.0, &self.tools);
         p.card(0.0, 0.0, w, BODY_H, None);
-        p.bold("Dönüştür", 16.0, 21.0, 13.5, INK, 150.0);
+        p.bold(t!("Dönüştür", "Convert"), 16.0, 21.0, 13.5, INK, 150.0);
         let mid = w / 2.0;
         if let Some((i, n, pct)) = t.run {
             let name = t.files.get(i.max(1) as usize - 1).map_or("", |f| file_name(f));
             p.center(name, mid, 74.0, 13.0, true, INK, 1.0, w - 40.0);
             p.rect(24.0, 96.0, w - 48.0, 6.0, 3.0, WHITE, 0.16);
             p.rect(24.0, 96.0, ((w - 48.0) * pct as f32 / 100.0).max(6.0), 6.0, 3.0, accent(), 1.0);
-            p.text(&if n > 1 { format!("{i} / {n} dosya") } else { "Çevriliyor…".into() }, 24.0, 117.0, 11.5, MUTE, 140.0);
-            p.right(&format!("%{pct}"), w - 24.0, 117.0, 11.5, MUTE, 60.0);
-            p.chip("Durdur", mid - 45.0, 150.0, 90.0, 30.0, Act::ConvertStop, false);
+            p.text(&if n > 1 { tf!("{i} / {n} dosya", "{i} / {n} files") } else { t!("Çevriliyor…", "Converting…").into() }, 24.0, 117.0, 11.5, MUTE, 140.0);
+            p.right(&crate::lang::pct(pct), w - 24.0, 117.0, 11.5, MUTE, 60.0);
+            p.chip(t!("Durdur", "Stop"), mid - 45.0, 150.0, 90.0, 30.0, Act::ConvertStop, false);
         } else if let Some((ok, all, _)) = &t.done {
             let good = *ok > 0;
             p.glyph(if good { '\u{E73E}' } else { '\u{E783}' }, mid, 66.0, 26.0, if good { accent() } else { ORANGE }, 1.0);
             let s = match (ok, all) {
-                (0, _) => "Dönüştürülemedi".to_string(),
-                (1, 1) => "Hazır".into(),
-                (a, b) if a == b => format!("{a} dosya hazır"),
-                (a, b) => format!("{b} dosyadan {a} tanesi hazır"),
+                (0, _) => t!("Dönüştürülemedi", "Could not convert").to_string(),
+                (1, 1) => t!("Hazır", "Ready").into(),
+                (a, b) if a == b => tf!("{a} dosya hazır", "{a} files ready"),
+                (a, b) => tf!("{b} dosyadan {a} tanesi hazır", "{a} of {b} files ready"),
             };
             p.center(&s, mid, 98.0, 14.0, true, INK, 1.0, w - 40.0);
-            let note = if good { "Asıl dosyanın yanına kaydedildi" } else { "Windows bu dosyayı okuyamadı" };
+            let note = if good { t!("Asıl dosyanın yanına kaydedildi", "Saved next to the original") } else { t!("Windows bu dosyayı okuyamadı", "Windows could not read this file") };
             p.center(note, mid, 119.0, 12.0, false, MUTE, 1.0, w - 40.0);
             if good {
-                p.chip("Klasörde göster", mid - 122.0, 150.0, 124.0, 30.0, Act::ConvertShow, true);
-                p.chip("Yeni dosya", mid + 10.0, 150.0, 104.0, 30.0, Act::ConvertClear, false);
+                p.chip(t!("Klasörde göster", "Show in folder"), mid - 122.0, 150.0, 124.0, 30.0, Act::ConvertShow, true);
+                p.chip(t!("Yeni dosya", "New file"), mid + 10.0, 150.0, 104.0, 30.0, Act::ConvertClear, false);
             } else {
-                p.chip("Yeni dosya", mid - 52.0, 150.0, 104.0, 30.0, Act::ConvertClear, false);
+                p.chip(t!("Yeni dosya", "New file"), mid - 52.0, 150.0, 104.0, 30.0, Act::ConvertClear, false);
             }
         } else if let Some(k) = t.kind() {
-            p.chip("Vazgeç", w - 82.0, 8.0, 70.0, 26.0, Act::ConvertClear, false);
+            p.chip(t!("Vazgeç", "Cancel"), w - 82.0, 8.0, 70.0, 26.0, Act::ConvertClear, false);
             let n = t.files.len();
             let shown = if n > 3 { 2 } else { n };
             for (i, f) in t.files.iter().take(shown).enumerate() {
@@ -148,9 +148,9 @@ impl Ui {
                 p.text(file_name(f), 44.0, y, 12.5, INK, w - 60.0);
             }
             if n > shown {
-                p.text(&format!("ve {} dosya daha", n - shown), 44.0, 109.0, 12.0, MUTE, 200.0);
+                p.text(&tf!("ve {} dosya daha", "and {} more files", n - shown), 44.0, 109.0, 12.0, MUTE, 200.0);
             }
-            p.text(if k == Kind::Image && n > 1 { "Neye çevrilsin? PDF seçilirse hepsi tek belge olur." } else { "Neye çevrilsin?" }, 16.0, 140.0, 11.5, MUTE, w - 28.0);
+            p.text(if k == Kind::Image && n > 1 { t!("Neye çevrilsin? PDF seçilirse hepsi tek belge olur.", "Convert to? PDF puts them all in one document.") } else { t!("Neye çevrilsin?", "Convert to?") }, 16.0, 140.0, 11.5, MUTE, w - 28.0);
             let list = formats(k);
             let cw = (w - 32.0 - 6.0 * (list.len() - 1) as f32) / list.len() as f32;
             for (i, (name, _)) in list.iter().enumerate() {
@@ -158,22 +158,22 @@ impl Ui {
             }
         } else {
             p.glyph('\u{E8AB}', mid, 76.0, 28.0, MUTE, 0.8);
-            p.center("Dosyayı buraya sürükle", mid, 110.0, 13.5, true, INK, 1.0, w - 30.0);
-            p.center("Fotoğraf, video, ses ya da PDF", mid, 131.0, 12.0, false, MUTE, 1.0, w - 30.0);
+            p.center(t!("Dosyayı buraya sürükle", "Drag a file here"), mid, 110.0, 13.5, true, INK, 1.0, w - 30.0);
+            p.center(t!("Fotoğraf, video, ses ya da PDF", "Photo, video, audio or PDF"), mid, 131.0, 12.0, false, MUTE, 1.0, w - 30.0);
             if self.set.shelf.iter().any(|f| kind(f).is_some()) {
-                p.chip("Raftakileri al", mid - 60.0, 154.0, 120.0, 30.0, Act::ConvertShelf, false);
+                p.chip(t!("Raftakileri al", "Take from shelf"), mid - 60.0, 154.0, 120.0, 30.0, Act::ConvertShelf, false);
             }
         }
     }
 
     fn draw_shots(&self, p: &mut Pen) {
         let (x0, w) = (328.0, BODY_W - 328.0);
-        p.bold("Ekran görüntüleri", x0 + 4.0, 14.0, 13.5, INK, 150.0);
-        p.chip("Yeni al", BODY_W - 150.0, 1.0, 72.0, 26.0, Act::ShotNew, false);
-        p.chip("Klasör", BODY_W - 72.0, 1.0, 72.0, 26.0, Act::ShotFolder, false);
+        p.bold(t!("Ekran görüntüleri", "Screenshots"), x0 + 4.0, 14.0, 13.5, INK, 150.0);
+        p.chip(t!("Yeni al", "New"), BODY_W - 150.0, 1.0, 72.0, 26.0, Act::ShotNew, false);
+        p.chip(t!("Klasör", "Folder"), BODY_W - 72.0, 1.0, 72.0, 26.0, Act::ShotFolder, false);
         let shots = self.tools.shots.as_deref().unwrap_or_default();
         if shots.is_empty() {
-            let s = if self.tools.shots.is_some() { "Henüz ekran görüntüsü yok" } else { "Aranıyor…" };
+            let s = if self.tools.shots.is_some() { t!("Henüz ekran görüntüsü yok", "No screenshots yet") } else { t!("Aranıyor…", "Searching…") };
             p.center(s, x0 + w / 2.0, 110.0, 13.0, false, MUTE, 1.0, w);
             return;
         }
@@ -195,8 +195,8 @@ impl Ui {
     pub fn tools_act(&mut self, a: Act) {
         match a {
             Act::Convert(i) => {
-                let Some((_, tag)) = self.tools.kind().and_then(|k| formats(k).get(i)) else { return };
-                let mut args = vec![*tag];
+                let Some((_, tag)) = self.tools.kind().and_then(|k| formats(k).get(i).copied()) else { return };
+                let mut args = vec![tag];
                 args.extend(self.tools.files.iter().map(String::as_str));
                 self.tools.job = Helper::converter(self.hwnd, &args);
                 self.tools.run = self.tools.job.is_some().then_some((1, self.tools.files.len() as u32, 0));
@@ -211,7 +211,7 @@ impl Ui {
             }
             Act::ConvertShow => {
                 if let Some((.., path)) = self.tools.done.clone() {
-                    self.launch("goster", &path, Live { glyph: '\u{E8B7}', text: "Klasör".into(), note: "Açılıyor".into(), ..Default::default() });
+                    self.launch("goster", &path, Live { glyph: '\u{E8B7}', text: t!("Klasör", "Folder").into(), note: t!("Açılıyor", "Opening").into(), ..Default::default() });
                 }
             }
             Act::ConvertShelf => {
@@ -220,12 +220,12 @@ impl Ui {
             }
             Act::Shot(i) => {
                 if let Some(f) = self.shot_pick(i).pop() {
-                    let live = Live { glyph: '\u{E8B9}', text: file_name(&f).into(), note: "Açılıyor".into(), ..Default::default() };
+                    let live = Live { glyph: '\u{E8B9}', text: file_name(&f).into(), note: t!("Açılıyor", "Opening").into(), ..Default::default() };
                     self.launch("git", &f, live);
                 }
             }
             Act::ShotFolder => {
-                let live = Live { glyph: '\u{E8B7}', text: "Ekran görüntüleri".into(), note: "Açılıyor".into(), ..Default::default() };
+                let live = Live { glyph: '\u{E8B7}', text: t!("Ekran görüntüleri", "Screenshots").into(), note: t!("Açılıyor", "Opening").into(), ..Default::default() };
                 let dir = self.shot_pick(0).pop().and_then(|f| Path::new(&f).parent().map(|d| d.display().to_string()));
                 self.launch("git", dir.as_deref().unwrap_or("shell:Screenshots"), live);
             }

@@ -27,6 +27,7 @@ use windows::Win32::Media::Audio::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
+use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -76,6 +77,12 @@ pub const RECORD: usize = 35;
 pub const PHONE: usize = 34;
 /// Yeni sürümden haberler.
 pub const UPDATE: usize = 36;
+/// Caps Lock açıldı ya da kapandı (nöbetçiden).
+pub const CAPS: usize = 37;
+/// Başka bir programın gönderdiği haber (`--haber`).
+pub const SAY: usize = 38;
+/// Claude Code'dan izin isteği ya da haber.
+pub const CLAUDE: usize = 39;
 
 /// Albüm kapağı ve dosya simgelerinin kenar uzunluğu (piksel).
 pub const ART_PX: usize = 192;
@@ -157,10 +164,29 @@ impl Helper {
 // ---- yardımcı süreç ----
 
 pub fn send(to: isize, kind: usize, data: &[u8]) {
+    reach(to, kind, data);
+}
+
+/// Adaya ileti bırakır; alındıysa `true`.
+pub fn reach(to: isize, kind: usize, data: &[u8]) -> bool {
     let c = COPYDATASTRUCT { dwData: kind, cbData: data.len() as u32, lpData: data.as_ptr() as *mut _ };
     unsafe {
-        SendMessageTimeoutW(HWND(to as _), WM_COPYDATA, WPARAM(0), LPARAM(&c as *const _ as isize), SMTO_ABORTIFHUNG, 2000, None);
+        SendMessageTimeoutW(HWND(to as _), WM_COPYDATA, WPARAM(0), LPARAM(&c as *const _ as isize), SMTO_ABORTIFHUNG, 2000, None).0 != 0
     }
+}
+
+/// Süreç bitince adaya `CLAUDE` iletisiyle "gitti" bırakır.
+pub fn deliver_gone(hwnd: HWND, pid: u32) {
+    let hwnd = hwnd.0 as isize;
+    let _ = std::thread::Builder::new().stack_size(64 << 10).spawn(move || {
+        unsafe {
+            if let Ok(p) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+                WaitForSingleObject(p, INFINITE);
+                let _ = CloseHandle(p);
+            }
+        }
+        crate::ui::deliver(hwnd, CLAUDE, format!("gitti\u{1}{pid}").into_bytes());
+    });
 }
 
 pub fn run(to: isize) {
@@ -520,7 +546,8 @@ fn brightness(to: isize, rx: Receiver<Option<u32>>) {
                 want = newer.or(want);
             }
             if screen.is_none() {
-                let m = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
+                // Ada hangi ekrandaysa onun parlaklığı.
+                let m = MonitorFromWindow(HWND(to as _), MONITOR_DEFAULTTOPRIMARY);
                 let mut n = 0;
                 let _ = GetNumberOfPhysicalMonitorsFromHMONITOR(m, &mut n);
                 let mut list = vec![PHYSICAL_MONITOR { hPhysicalMonitor: HANDLE::default(), szPhysicalMonitorDescription: [0; 128] }; n as usize];
@@ -584,14 +611,14 @@ fn h(s: &str) -> HSTRING {
 
 fn city(to: isize, name: &str) {
     let find = || -> Option<String> {
-        let text = text(&format!("https://geocoding-api.open-meteo.com/v1/search?name={}&count=1&language=tr", encode(name)))?;
+        let text = text(&format!("https://geocoding-api.open-meteo.com/v1/search?name={}&count=1&language={}", encode(name), t!("tr", "en")))?;
         let o = JsonObject::Parse(&h(&text)).ok()?.GetNamedArray(&h("results")).ok()?.GetObjectAt(0).ok()?;
         let num = |k: &str| o.GetNamedNumber(&h(k)).ok();
         Some(format!("{}\t{:.2}\t{:.2}", clean(o.GetNamedString(&h("name")).ok()?), num("latitude")?, num("longitude")?))
     };
     match find() {
         Some(c) => weather(to, &c),
-        None => send(to, WEATHER, "hata\tŞehir bulunamadı".as_bytes()),
+        None => send(to, WEATHER, t!("hata\tŞehir bulunamadı", "hata\tCity not found").as_bytes()),
     }
 }
 
@@ -627,7 +654,7 @@ fn weather(to: isize, arg: &str) {
         }
         Some(out)
     };
-    let r = find().unwrap_or_else(|| "hata\tHava durumu alınamadı".into());
+    let r = find().unwrap_or_else(|| t!("hata\tHava durumu alınamadı", "hata\tCould not get the weather").into());
     send(to, WEATHER, r.as_bytes());
 }
 

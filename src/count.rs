@@ -2,6 +2,7 @@
 //!
 //! Günler `gunler.txt` dosyasındadır. Yalnızca sayfa açılınca hesaplanır.
 
+use crate::lang::plural;
 use crate::pen::*;
 use crate::store::{data_dir, fold, replace};
 use crate::time::*;
@@ -49,11 +50,11 @@ fn read(text: &str, now: i64) -> Option<Mark> {
     let h = hear(text, now);
     let key = fold(text);
     let today = now.div_euclid(DAY);
-    let new_year = key.contains("yilbasi");
+    let new_year = key.contains("yilbasi") || key.contains("new year");
     let day = h.day.or_else(|| new_year.then(|| days(civil(today).0 + 1, 1, 1))).filter(|d| *d >= today)?;
-    let yearly = h.every == Every::Year || new_year || ["dogum", "yildonum", "yil donum"].iter().any(|w| key.contains(w));
+    let yearly = h.every == Every::Year || new_year || ["dogum", "yildonum", "yil donum", "birthday", "anniversary"].iter().any(|w| key.contains(w));
     let (_, m, d) = civil(day);
-    let title = if h.title.is_empty() { format!("{d} {}", MONTHS[m as usize - 1]) } else { h.title };
+    let title = if h.title.is_empty() { format!("{d} {}", month_word(m)) } else { h.title };
     Some(Mark { day, yearly, title: title.replace(['\t', '\n', '\r'], " ") })
 }
 
@@ -98,19 +99,19 @@ impl Ui {
         let (c, mid, today) = (&self.count, x + w / 2.0, today());
         p.card(x, y, w, h, (!c.adding).then_some(if c.list.is_empty() { Act::CountAdd } else { Act::CountNext }));
         if c.adding {
-            p.field(&self.line, "tatil 12 mayıs", x + 8.0, y + 9.0, w - 16.0, 30.0, Act::Line, self.focused);
+            p.field(&self.line, t!("tatil 12 mayıs", "holiday 12 may"), x + 8.0, y + 9.0, w - 16.0, 30.0, Act::Line, self.focused);
             let (a, b) = match read(&self.line.text, now()) {
-                Some(m) => (left(m.day - today), format!("{}{}", date(m.day), if m.yearly { ", her yıl" } else { "" })),
-                None => ("Adını ve gününü yaz".into(), "Enter kaydeder".into()),
+                Some(m) => (left(m.day - today), format!("{}{}", date(m.day), if m.yearly { t!(", her yıl", ", every year") } else { "" })),
+                None => (t!("Adını ve gününü yaz", "Type a name and a date").into(), t!("Enter kaydeder", "Enter saves it").into()),
             };
-            p.center(&a, mid, y + 54.0, 12.0, true, if b == "Enter kaydeder" { MUTE } else { accent() }, 1.0, w - 16.0);
+            p.center(&a, mid, y + 54.0, 12.0, true, if b == t!("Enter kaydeder", "Enter saves it") { MUTE } else { accent() }, 1.0, w - 16.0);
             p.center(&b, mid, y + 71.0, 11.0, false, MUTE, 1.0, w - 16.0);
             return;
         }
         let Some(m) = c.list.get(c.at) else {
             p.glyph('\u{E787}', mid, y + 27.0, 18.0, MUTE, 0.9);
-            p.center("Gün sayacı ekle", mid, y + 51.0, 12.5, true, INK, 1.0, w - 16.0);
-            p.center("Tatile kaç gün kaldı?", mid, y + 69.0, 11.0, false, MUTE, 1.0, w - 12.0);
+            p.center(t!("Gün sayacı ekle", "Add a countdown"), mid, y + 51.0, 12.5, true, INK, 1.0, w - 16.0);
+            p.center(t!("Tatile kaç gün kaldı?", "How long until the holiday?"), mid, y + 69.0, 11.0, false, MUTE, 1.0, w - 12.0);
             return;
         };
         p.bold(&m.title, x + 14.0, y + 18.0, 12.5, INK, w - 48.0);
@@ -118,11 +119,11 @@ impl Ui {
         p.hot(x + w - 34.0, y + 2.0, 32.0, 30.0, Act::CountAdd);
         match m.day - today {
             0 => {
-                p.bold("Bugün!", x + 14.0, y + 46.0, 22.0, accent(), w - 28.0);
+                p.bold(t!("Bugün!", "Today!"), x + 14.0, y + 46.0, 22.0, accent(), w - 28.0);
             }
             n => {
                 let nw = p.bold(&n.to_string(), x + 14.0, y + 45.0, 27.0, accent(), 100.0);
-                p.text("gün kaldı", x + 20.0 + nw, y + 50.0, 12.0, MUTE, w - 34.0 - nw);
+                p.text(if n == 1 { t!("gün kaldı", "day left") } else { t!("gün kaldı", "days left") }, x + 20.0 + nw, y + 50.0, 12.0, MUTE, w - 34.0 - nw);
             }
         }
         let (more, over) = (c.list.len() > 1, p.heat(Act::CountDrop).max(p.heat(Act::CountNext)));
@@ -169,13 +170,14 @@ impl Ui {
 }
 
 fn left(n: i64) -> String {
-    if n == 0 { "Bugün".into() } else { format!("{n} gün kaldı") }
+    let s = plural(n as usize);
+    if n == 0 { t!("Bugün", "Today").into() } else { tf!("{n} gün kaldı", "{n} day{s} left") }
 }
 
 fn date(day: i64) -> String {
     let (y, m, d) = civil(day);
-    let s = format!("{d} {} {}", MONTHS[m as usize - 1], SHORT[weekday(day)]);
-    if y == civil(today()).0 { s } else { format!("{d} {} {y}", MONTHS[m as usize - 1]) }
+    let s = date_words(d, month_word(m), short_word(weekday(day)));
+    if y == civil(today()).0 { s } else { format!("{d} {} {y}", month_word(m)) }
 }
 
 #[cfg(feature = "dev")]

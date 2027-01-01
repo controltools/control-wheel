@@ -2,15 +2,47 @@
 //!
 //! Zamanlar, yerel saatle 1970'ten beri geçen saniyedir.
 
+use crate::lang::{pick, Two};
 use crate::store::fold;
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
 pub const DAY: i64 = 86_400;
 /// Pazartesi ile başlar.
-pub const DAYS: [&str; 7] = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"];
-pub const SHORT: [&str; 7] = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
-pub const MONTHS: [&str; 12] =
-    ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+pub const DAYS: [Two; 7] =
+    [("Pazartesi", "Monday"), ("Salı", "Tuesday"), ("Çarşamba", "Wednesday"), ("Perşembe", "Thursday"), ("Cuma", "Friday"), ("Cumartesi", "Saturday"), ("Pazar", "Sunday")];
+const SHORT: [Two; 7] = [("Pzt", "Mon"), ("Sal", "Tue"), ("Çar", "Wed"), ("Per", "Thu"), ("Cum", "Fri"), ("Cmt", "Sat"), ("Paz", "Sun")];
+pub const MONTHS: [Two; 12] = [
+    ("Ocak", "January"),
+    ("Şubat", "February"),
+    ("Mart", "March"),
+    ("Nisan", "April"),
+    ("Mayıs", "May"),
+    ("Haziran", "June"),
+    ("Temmuz", "July"),
+    ("Ağustos", "August"),
+    ("Eylül", "September"),
+    ("Ekim", "October"),
+    ("Kasım", "November"),
+    ("Aralık", "December"),
+];
+
+pub fn day_word(weekday: usize) -> &'static str {
+    pick(DAYS[weekday])
+}
+
+pub fn short_word(weekday: usize) -> &'static str {
+    pick(SHORT[weekday])
+}
+
+/// `m` 1 ile 12 arası.
+pub fn month_word(m: i64) -> &'static str {
+    pick(MONTHS[m as usize - 1])
+}
+
+/// Dilin sırasıyla: "14 Ocak Cuma", "Friday 14 January".
+pub fn date_words(d: i64, month: &str, day: &str) -> String {
+    tf!("{d} {month} {day}", "{day} {d} {month}")
+}
 
 /// Takvim gününün 1970'ten beri kaçıncı gün olduğu.
 pub fn days(y: i64, m: i64, d: i64) -> i64 {
@@ -60,13 +92,13 @@ pub fn clock(t: i64) -> String {
 /// "Bugün", "Yarın", "Cuma" ya da "14 Ocak".
 pub fn day_name(day: i64, today: i64) -> String {
     match day - today {
-        0 => "Bugün".into(),
-        1 => "Yarın".into(),
-        -1 => "Dün".into(),
-        2..=6 => DAYS[weekday(day)].into(),
+        0 => t!("Bugün", "Today").into(),
+        1 => t!("Yarın", "Tomorrow").into(),
+        -1 => t!("Dün", "Yesterday").into(),
+        2..=6 => day_word(weekday(day)).into(),
         _ => {
             let (y, m, d) = civil(day);
-            let s = format!("{d} {}", MONTHS[m as usize - 1]);
+            let s = format!("{d} {}", month_word(m));
             if y == civil(today).0 { s } else { format!("{s} {y}") }
         }
     }
@@ -86,13 +118,13 @@ pub enum Every {
 }
 
 impl Every {
-    const ALL: [(Every, &'static str, &'static str); 6] = [
-        (Every::Once, "-", ""),
-        (Every::Day, "gun", "her gün"),
-        (Every::Work, "is", "hafta içi"),
-        (Every::Week, "hafta", "her hafta"),
-        (Every::Month, "ay", "her ay"),
-        (Every::Year, "yil", "her yıl"),
+    const ALL: [(Every, &'static str, Two); 6] = [
+        (Every::Once, "-", ("", "")),
+        (Every::Day, "gun", ("her gün", "every day")),
+        (Every::Work, "is", ("hafta içi", "weekdays")),
+        (Every::Week, "hafta", ("her hafta", "every week")),
+        (Every::Month, "ay", ("her ay", "every month")),
+        (Every::Year, "yil", ("her yıl", "every year")),
     ];
 
     pub fn tag(self) -> &'static str {
@@ -100,7 +132,7 @@ impl Every {
     }
 
     pub fn name(self) -> &'static str {
-        Self::ALL.iter().find(|e| e.0 == self).map_or("", |e| e.2)
+        Self::ALL.iter().find(|e| e.0 == self).map_or("", |e| pick(e.2))
     }
 
     pub fn from_tag(s: &str) -> Every {
@@ -130,6 +162,19 @@ impl Every {
     }
 }
 
+/// Günün bölümü; saatin öğleden önce mi sonra mı olduğunu ve saat söylenmemişse saati belirler.
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub enum Part {
+    /// Saat tam söylenmiş.
+    Exact,
+    Morning,
+    Noon,
+    /// Yalnızca İngilizcede: "afternoon".
+    Afternoon,
+    Evening,
+    Night,
+}
+
 /// Cümlede bulunanlar: gün, günün dakikası, yineleme, kalan yazı.
 #[derive(Debug, PartialEq, Default)]
 pub struct Heard {
@@ -152,24 +197,27 @@ fn number(s: &str) -> Option<i64> {
 }
 
 /// `ay` ve `gun` adlarında ek olabilir: "ocakta", "cumaya".
-fn find(list: &[&str], w: &str) -> Option<usize> {
-    let hit = |n: &&str| {
-        let n = fold(n);
+fn find(list: &[Two], w: &str) -> Option<usize> {
+    let hit = |n: &Two| {
+        let n = fold(n.0);
         w == n || (w.len() > n.len() && w.starts_with(&n) && w.len() <= n.len() + 4)
     };
     // "cumartesi" ile "cuma", "pazartesi" ile "pazar" karışmasın diye en uzun ad kazanır.
-    (0..list.len()).filter(|i| hit(&list[*i])).max_by_key(|i| list[*i].len())
+    (0..list.len()).filter(|i| hit(&list[*i])).max_by_key(|i| list[*i].0.len())
 }
 
 /// `now` şimdiki zaman. Zamanla ilgili sözcükler başlıktan çıkarılır.
 pub fn hear(text: &str, now: i64) -> Heard {
+    if crate::lang::en() {
+        return crate::english::hear(text, now);
+    }
     let raw: Vec<&str> = text.split_whitespace().collect();
     let words: Vec<String> = raw.iter().map(|w| fold(w).trim_end_matches([',', '.', ';']).to_string()).collect();
     let bare = |i: usize| -> &str { words.get(i).map_or("", |w| w.split(['\'', '’']).next().unwrap_or("")) };
     let suffix = |i: usize| -> &str { words.get(i).and_then(|w| w.split_once(['\'', '’'])).map_or("", |s| s.1) };
     let today = now.div_euclid(DAY);
     let mut used = vec![false; raw.len()];
-    let (mut day, mut hour, mut min, mut part): (Option<i64>, Option<i64>, i64, Option<&str>) = (None, None, 0, None);
+    let (mut day, mut hour, mut min, mut part): (Option<i64>, Option<i64>, i64, Option<Part>) = (None, None, 0, None);
 
     let mut every = Every::Once;
     let mut i = 0;
@@ -213,7 +261,7 @@ pub fn hear(text: &str, now: i64) -> Heard {
                 day = Some(at.div_euclid(DAY));
                 if unit < DAY {
                     let m = (at.rem_euclid(DAY) + 59) / 60;
-                    (hour, min, part) = (Some(m / 60), m % 60, Some("tam"));
+                    (hour, min, part) = (Some(m / 60), m % 60, Some(Part::Exact));
                 }
                 if into {
                     used[i - 1] = true;
@@ -228,7 +276,7 @@ pub fn hear(text: &str, now: i64) -> Heard {
                 if let (true, Some(x), 0..=23) = (is_time && m.len() == 2, two, h) {
                     if x < 60 {
                         (hour, min) = (Some(h), x);
-                        part = part.or(Some("tam"));
+                        part = part.or(Some(Part::Exact));
                         take = 1;
                         if i > 0 && words[i - 1] == "saat" {
                             used[i - 1] = true;
@@ -249,16 +297,16 @@ pub fn hear(text: &str, now: i64) -> Heard {
                     take = 2 + year.is_some() as usize;
                 }
             } else if let Some(p) = match w {
-                "sabah" | "sabahi" | "sabaha" => Some("sabah"),
-                "oglen" | "ogle" | "ogleden" => Some("ogle"),
-                "aksam" | "aksama" | "aksami" => Some("aksam"),
-                "gece" | "geceye" => Some("gece"),
+                "sabah" | "sabahi" | "sabaha" => Some(Part::Morning),
+                "oglen" | "ogle" | "ogleden" => Some(Part::Noon),
+                "aksam" | "aksama" | "aksami" => Some(Part::Evening),
+                "gece" | "geceye" => Some(Part::Night),
                 _ => None,
             } {
                 part = Some(p);
                 take = 1 + (w == "ogleden" && matches!(next, "sonra" | "once")) as usize;
                 if w == "ogleden" && next == "once" {
-                    part = Some("sabah");
+                    part = Some(Part::Morning);
                 }
             } else if let Some(d) = match w {
                 "bugun" | "today" => Some(0),
@@ -289,11 +337,11 @@ pub fn hear(text: &str, now: i64) -> Heard {
                     hour = Some(h);
                     take = 1;
                 } else if matches!(next, "pm" | "am") {
-                    (hour, part) = (Some(h), Some(if next == "pm" { "aksam" } else { "sabah" }));
+                    (hour, part) = (Some(h), Some(if next == "pm" { Part::Evening } else { Part::Morning }));
                     take = 2;
                 }
             } else if let Some(h) = w.strip_suffix("pm").or(w.strip_suffix("am")).and_then(|h| h.parse::<i64>().ok()).filter(|h| *h <= 12) {
-                (hour, part) = (Some(h), Some(if w.ends_with("pm") { "aksam" } else { "sabah" }));
+                (hour, part) = (Some(h), Some(if w.ends_with("pm") { Part::Evening } else { Part::Morning }));
                 take = 1;
             }
             if take > 0 && hour.is_some() && matches!(bare(i + take), "bucuk" | "bucukta" | "bucuga") {
@@ -308,42 +356,44 @@ pub fn hear(text: &str, now: i64) -> Heard {
     }
 
     let title: Vec<&str> = raw.iter().zip(&used).filter(|(_, u)| !**u).map(|(w, _)| *w).collect();
-    let mut min_of_day = hour.map(|h| {
-        let h = match part {
-            Some("tam") => h,
-            Some("sabah") => h % 12,
-            Some("ogle") => if h < 10 { h + 12 } else { h },
-            Some("aksam") => if h < 12 { h + 12 } else { h },
-            Some("gece") => match h {
-                12 => 0,
-                6..=11 => h + 12,
-                _ => h,
-            },
-            // "saat 3'te" denince öğleden sonra anlaşılır.
-            _ => if (1..=6).contains(&h) { h + 12 } else { h },
-        };
-        h * 60 + min
-    });
-    if min_of_day.is_none() {
-        min_of_day = match part {
-            Some("sabah") => Some(9 * 60),
-            Some("ogle") => Some(12 * 60),
-            Some("aksam") => Some(19 * 60),
-            Some("gece") => Some(22 * 60),
-            _ => None,
-        };
-    }
-    // Yalnızca "7:30" denmiş ve sabah 7:30 geçmişse akşamki kastedilmiştir.
-    if let (Some(m), None | Some("tam")) = (min_of_day, part) {
-        let late = now.rem_euclid(DAY) / 60;
-        if every == Every::Once && day.is_none_or(|d| d == today) && m < late && m < 720 && m + 720 > late && !raw.iter().any(|w| w.contains("0") && w.starts_with('0')) {
-            min_of_day = Some(m + 720);
-        }
-    }
-    Heard { day, min: min_of_day, every, title: title.join(" ") }
+    let zero = raw.iter().any(|w| w.starts_with('0'));
+    Heard { day, min: minute_of(hour.map(|h| (h, min)), part, day.is_none_or(|d| d == today) && every == Every::Once && !zero, now), every, title: title.join(" ") }
 }
 
-fn date(d: i64, m: i64, y: Option<i64>, today: i64) -> i64 {
+/// Söylenen saatin günün kaçıncı dakikası olduğu. `loose`: "7:30" akşamki de olabilir.
+pub fn minute_of(said: Option<(i64, i64)>, part: Option<Part>, loose: bool, now: i64) -> Option<i64> {
+    let Some((h, min)) = said else {
+        return part.and_then(|p| match p {
+            Part::Exact => None,
+            Part::Morning => Some(9 * 60),
+            Part::Noon => Some(12 * 60),
+            Part::Afternoon => Some(15 * 60),
+            Part::Evening => Some(19 * 60),
+            Part::Night => Some(22 * 60),
+        });
+    };
+    let h = match part {
+        Some(Part::Exact) => h,
+        Some(Part::Morning) => h % 12,
+        Some(Part::Noon) => if h < 10 { h + 12 } else { h },
+        Some(Part::Afternoon | Part::Evening) => if h < 12 { h + 12 } else { h },
+        Some(Part::Night) => match h {
+            12 => 0,
+            6..=11 => h + 12,
+            _ => h,
+        },
+        // "saat 3'te" denince öğleden sonra anlaşılır.
+        None => if (1..=6).contains(&h) { h + 12 } else { h },
+    };
+    let m = h * 60 + min;
+    // Yalnızca "7:30" denmiş ve sabah 7:30 geçmişse akşamki kastedilmiştir.
+    let late = now.rem_euclid(DAY) / 60;
+    let evening = loose && matches!(part, None | Some(Part::Exact)) && m < late && m < 720 && m + 720 > late;
+    Some(if evening { m + 720 } else { m })
+}
+
+/// Yılı söylenmemiş gün, geçmişse gelecek yıldır.
+pub fn date(d: i64, m: i64, y: Option<i64>, today: i64) -> i64 {
     let year = civil(today).0;
     let y = y.map(|y| if y < 100 { 2000 + y } else { y });
     let at = |y: i64| days(y, m, d.min(month_len(y, m)));
@@ -373,7 +423,7 @@ pub fn when(text: &str, picked: i64, now: i64) -> Option<(i64, String, Every)> {
             at += DAY;
         }
     }
-    let title = if h.title.is_empty() { "Anımsatıcı".into() } else { h.title };
+    let title = if h.title.is_empty() { t!("Anımsatıcı", "Reminder").into() } else { h.title };
     (at > now - 60).then_some((at, title, h.every))
 }
 
@@ -386,7 +436,7 @@ mod tests {
         assert_eq!(days(1970, 1, 1), 0);
         assert_eq!(civil(days(2026, 12, 29)), (2026, 12, 29));
         assert_eq!(civil(days(2028, 2, 29)), (2028, 2, 29));
-        assert_eq!(DAYS[weekday(days(2026, 12, 29))], "Salı");
+        assert_eq!(day_word(weekday(days(2026, 12, 29))), "Salı");
         assert_eq!((month_len(2026, 2), month_len(2028, 2), month_len(2026, 12)), (28, 29, 31));
     }
 

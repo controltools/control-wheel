@@ -23,6 +23,29 @@ pub struct Event {
     pub end: i64,
     pub whole_day: bool,
     pub title: String,
+    /// Çevrimiçi toplantının adresi; yoksa boş.
+    pub link: String,
+}
+
+/// Zamanı gelen iş.
+struct Due {
+    title: String,
+    at: i64,
+    missed: bool,
+    link: String,
+}
+
+/// Seçili günün bir satırı.
+struct Line<'a> {
+    when: String,
+    title: &'a str,
+    /// Sağdaki küçük yazı: yineleme ya da "takvim".
+    note: &'static str,
+    done: bool,
+    /// Silinebilen kendi anımsatıcımızın sırası.
+    own: Option<usize>,
+    /// Katılınabilecek toplantının sırası.
+    join: Option<usize>,
 }
 
 #[derive(Default)]
@@ -68,9 +91,10 @@ fn format(list: &[Reminder]) -> String {
 pub fn parse_events(text: &str) -> Vec<Event> {
     text.lines()
         .filter_map(|l| {
-            let v: Vec<&str> = l.splitn(4, '\t').collect();
-            let [at, end, whole, title] = v[..] else { return None };
-            Some(Event { at: at.parse().ok()?, end: end.parse().ok()?, whole_day: whole == "1", title: title.into() })
+            // Eski sürümün dosyasında bağlantı yoktur.
+            let v: Vec<&str> = l.splitn(5, '\t').collect();
+            let [at, end, whole, title, ..] = v[..] else { return None };
+            Some(Event { at: at.parse().ok()?, end: end.parse().ok()?, whole_day: whole == "1", title: title.into(), link: v.get(4).unwrap_or(&"").to_string() })
         })
         .collect()
 }
@@ -114,11 +138,10 @@ impl Agenda {
         self.save();
     }
 
-    /// Zamanı gelenler: başlık, zamanı ve kaçırılmış mı.
-    fn due(&mut self, now: i64) -> Vec<(String, i64, bool)> {
+    fn due(&mut self, now: i64) -> Vec<Due> {
         let mut out = Vec::new();
         for r in self.list.iter_mut().filter(|r| !r.done && r.at <= now) {
-            out.push((r.title.clone(), r.at, now - r.at > 180));
+            out.push(Due { title: r.title.clone(), at: r.at, missed: now - r.at > 180, link: String::new() });
             if r.every == Every::Once {
                 r.done = true;
             } else {
@@ -132,7 +155,7 @@ impl Agenda {
         for e in self.events.iter().filter(|e| !e.whole_day) {
             let t = e.at - AHEAD;
             if t > self.seen && t <= now && e.at > now {
-                out.push((e.title.clone(), e.at, false));
+                out.push(Due { title: e.title.clone(), at: e.at, missed: false, link: e.link.clone() });
             }
         }
         self.seen = now;
@@ -157,22 +180,22 @@ impl Agenda {
         self.list.iter().any(|r| r.at.div_euclid(DAY) == day) || self.events.iter().any(|e| on_day(e, day))
     }
 
-    /// Günün satırları: saat, başlık, yineleme, bitmiş mi, silinebilir sıra.
-    fn rows(&self, day: i64) -> Vec<(String, &str, &'static str, bool, Option<usize>)> {
+    fn rows(&self, day: i64, now: i64) -> Vec<Line<'_>> {
         let mut v: Vec<(i64, _)> = Vec::new();
         for (i, r) in self.list.iter().enumerate().filter(|(_, r)| r.at.div_euclid(DAY) == day) {
-            v.push((r.at, (clock(r.at), r.title.as_str(), r.every.name(), r.done, Some(i))));
+            v.push((r.at, Line { when: clock(r.at), title: &r.title, note: r.every.name(), done: r.done, own: Some(i), join: None }));
         }
-        for e in self.events.iter().filter(|e| on_day(e, day)) {
-            let when = if e.whole_day || e.at.div_euclid(DAY) < day { "Gün boyu".into() } else { clock(e.at) };
-            v.push((if e.whole_day { 0 } else { e.at }, (when, e.title.as_str(), "takvim", false, None)));
+        for (i, e) in self.events.iter().enumerate().filter(|(_, e)| on_day(e, day)) {
+            let when = if e.whole_day || e.at.div_euclid(DAY) < day { t!("Gün boyu", "All day").into() } else { clock(e.at) };
+            let join = (!e.link.is_empty() && e.end.max(e.at + 1) > now).then_some(i);
+            v.push((if e.whole_day { 0 } else { e.at }, Line { when, title: &e.title, note: t!("takvim", "calendar"), done: false, own: None, join }));
         }
         v.sort_by_key(|r| r.0);
         v.into_iter().map(|r| r.1).collect()
     }
 
     pub fn count(&self) -> usize {
-        self.rows(self.day).len()
+        self.rows(self.day, 0).len()
     }
 }
 
@@ -181,6 +204,14 @@ fn on_day(e: &Event, day: i64) -> bool {
 }
 
 pub const AGENDA_ROWS: f32 = 4.0;
+
+/// Zamanı gelen işin uyarısı. Çevrimiçi toplantıda erteleme düğmesinin yanında "Katıl" da olur.
+fn due_live(d: Due) -> Live {
+    let note = if d.missed { tf!("{} kaçtı", "missed {}", clock(d.at)) } else { clock(d.at) };
+    let snooze = Later::Remind(d.title.clone());
+    let (later, other) = if d.link.is_empty() { (snooze, None) } else { (Later::Join(d.link), Some(snooze)) };
+    Live { glyph: '\u{EA8F}', text: d.title, note, alarm: true, later: Some(later), other, ..Default::default() }
+}
 
 impl Ui {
     pub fn enter_calendar(&mut self) {
@@ -204,9 +235,8 @@ impl Ui {
         if !due.is_empty() {
             self.ring();
         }
-        for (title, at, missed) in due {
-            let note = if missed { format!("{} kaçtı", clock(at)) } else { clock(at) };
-            self.alarm(Live { glyph: '\u{EA8F}', text: title.clone(), note, alarm: true, later: Some(Later::Remind(title)), ..Default::default() });
+        for d in due {
+            self.alarm(due_live(d));
         }
         // Uyku ve saat değişikliği şaşırtmasın diye en geç altı saatte bir yeniden bakılır.
         let wait = self.agenda.next(now).map_or(0, |t| ((t - now).clamp(0, 6 * 3600) * 1000 + 300) as u32);
@@ -221,7 +251,7 @@ impl Ui {
         if self.agenda.linking {
             self.agenda.linking = false;
             self.line.clear();
-            self.agenda.note = if crate::ics::link(&text) { "Takvim okunuyor…".into() } else { "Bu bir takvim adresi değil".into() };
+            self.agenda.note = if crate::ics::link(&text) { t!("Takvim okunuyor…", "Reading the calendar…").into() } else { t!("Bu bir takvim adresi değil", "This is not a calendar address").into() };
             self.refresh_events();
             return;
         }
@@ -233,7 +263,7 @@ impl Ui {
                 self.scroll_to = 0.0;
                 self.check_due();
             }
-            None => self.agenda.note = "Zamanı da yaz: yarın 9:30, cuma, 5 dk sonra".into(),
+            None => self.agenda.note = t!("Zamanı da yaz: yarın 9:30, cuma, 5 dk sonra", "Add a time: tomorrow 9:30, friday, in 5 min").into(),
         }
     }
 
@@ -244,17 +274,17 @@ impl Ui {
         // Ay
         let (gw, rh) = (296.0, 25.5);
         let cw = gw / 7.0;
-        p.bold(&format!("{} {y}", MONTHS[m as usize - 1]), 6.0, 13.0, 14.0, INK, 160.0);
+        p.bold(&format!("{} {y}", month_word(m)), 6.0, 13.0, 14.0, INK, 160.0);
         if a.day != today || (y, m) != { let c = civil(today); (c.0, c.1) } {
-            p.chip("Bugün", gw - 122.0, 1.0, 58.0, 24.0, Act::Month(0), false);
+            p.chip(t!("Bugün", "Today"), gw - 122.0, 1.0, 58.0, 24.0, Act::Month(0), false);
         }
         for (d, g, x) in [(-1, '\u{E76B}', gw - 44.0), (1, '\u{E76C}', gw - 14.0)] {
             p.rect(x - 13.0, 0.0, 26.0, 26.0, 13.0, WHITE, 0.12 * p.heat(Act::Month(d)));
             p.glyph(g, x, 13.0, 11.0, INK, 0.9);
             p.hot(x - 14.0, 0.0, 28.0, 28.0, Act::Month(d));
         }
-        for (i, n) in SHORT.iter().enumerate() {
-            p.center(n, (i as f32 + 0.5) * cw, 40.0, 11.0, false, MUTE, 1.0, cw);
+        for i in 0..7 {
+            p.center(short_word(i), (i as f32 + 0.5) * cw, 40.0, 11.0, false, MUTE, 1.0, cw);
         }
         let first = days(y, m, 1);
         let start = first - weekday(first) as i64;
@@ -280,7 +310,7 @@ impl Ui {
 
         // Seçili gün
         let (x, w) = (316.0, BODY_W - 316.0);
-        let hint = if a.linking { "Takviminin gizli iCal adresini yapıştır" } else { "yarın 9:30 dişçi" };
+        let hint = if a.linking { t!("Takviminin gizli iCal adresini yapıştır", "Paste your calendar's secret iCal address") } else { t!("yarın 9:30 dişçi", "tomorrow 9:30 dentist") };
         p.field(&self.line, hint, x, 0.0, w, 32.0, Act::Line, self.focused);
         let heard = (!a.linking).then(|| when(&self.line.text, a.day, now())).flatten();
         let head = match &heard {
@@ -291,29 +321,35 @@ impl Ui {
             None if !a.note.is_empty() => a.note.clone(),
             None => {
                 let (_, m, d) = civil(a.day);
-                format!("{d} {} {}", MONTHS[m as usize - 1], DAYS[weekday(a.day)])
+                date_words(d, month_word(m), day_word(weekday(a.day)))
             }
         };
         p.bold(&head, x + 6.0, 51.0, 13.0, if heard.is_some() { accent() } else { INK }, w - 130.0);
-        let link = if a.linking { "Vazgeç" } else if crate::ics::linked() { "Bağlantıyı kaldır" } else { "Takvim bağla" };
+        let link = if a.linking { t!("Vazgeç", "Cancel") } else if crate::ics::linked() { t!("Bağlantıyı kaldır", "Unlink calendar") } else { t!("Takvim bağla", "Link calendar") };
         p.chip(link, BODY_W - 118.0, 39.0, 118.0, 24.0, Act::CalLink, false);
 
         let (rh, top) = (33.0, 70.0);
-        let rows = a.rows(a.day);
+        let rows = a.rows(a.day, now());
         if rows.is_empty() {
-            p.center("Bu gün için bir şey yok", x + w / 2.0, 122.0, 13.0, false, MUTE, 1.0, w);
+            p.center(t!("Bu gün için bir şey yok", "Nothing on this day"), x + w / 2.0, 122.0, 13.0, false, MUTE, 1.0, w);
         }
         let old = p.clip(x, top, w, BODY_H - top);
         let first = self.scroll.floor().max(0.0) as usize;
-        for (i, (at, title, every, done, own)) in rows.iter().enumerate().skip(first).take(AGENDA_ROWS as usize + 2) {
+        for (i, Line { when, title, note, done, own, join }) in rows.iter().enumerate().skip(first).take(AGENDA_ROWS as usize + 2) {
             let y = top + (i as f32 - self.scroll) * rh;
             let heat = own.map_or(0.0, |i| p.heat(Act::RemindDrop(i)));
             p.rect(x, y + 1.5, w, rh - 3.0, 10.0, WHITE, 0.06 + 0.06 * heat);
             p.rect(x + 10.0, y + 9.0, 3.0, rh - 18.0, 1.5, if own.is_some() { ORANGE } else { accent() }, if *done { 0.35 } else { 1.0 });
             let c = if *done { MUTE } else { INK };
-            let tw = p.bold(at, x + 21.0, y + rh / 2.0 - 0.5, 12.5, c, 70.0);
+            let tw = p.bold(when, x + 21.0, y + rh / 2.0 - 0.5, 12.5, c, 70.0);
             let cut = if own.is_some() { 34.0 } else { 14.0 };
-            let ew = p.right(every, x + w - cut, y + rh / 2.0 - 0.5, 11.0, MUTE, 80.0);
+            let ew = match join {
+                Some(i) => {
+                    p.chip(t!("Katıl", "Join"), x + w - 62.0, y + 5.0, 56.0, rh - 10.0, Act::Join(*i), true);
+                    48.0
+                }
+                None => p.right(note, x + w - cut, y + rh / 2.0 - 0.5, 11.0, MUTE, 80.0),
+            };
             p.text(title, x + 29.0 + tw, y + rh / 2.0 - 0.5, 12.5, c, w - 45.0 - tw - ew - cut);
             if let Some(i) = own {
                 p.glyph('\u{E711}', x + w - 18.0, y + rh / 2.0, 9.0, INK, 0.45 + 0.55 * heat);
@@ -335,6 +371,11 @@ impl Ui {
                 let (y, m) = self.agenda.month;
                 let n = y * 12 + m - 1 + d as i64;
                 self.agenda.month = (n.div_euclid(12), n.rem_euclid(12) + 1);
+            }
+            Act::Join(i) => {
+                if let Some(link) = self.agenda.events.get(i).map(|e| e.link.clone()) {
+                    self.join(&link);
+                }
             }
             Act::RemindDrop(i) if i < self.agenda.list.len() => {
                 self.agenda.list.remove(i);
@@ -358,6 +399,11 @@ impl Ui {
         }
     }
 
+    /// Toplantıyı tarayıcıda ya da kendi programında açar.
+    pub fn join(&mut self, link: &str) {
+        self.launch("git", link, Live { glyph: '\u{E714}', text: t!("Toplantı", "Meeting").into(), note: t!("Açılıyor", "Opening").into(), ..Default::default() });
+    }
+
     /// Yardımcıdan gelen etkinlikler. "hata" ile başlıyorsa eskiler kalır.
     pub fn events_came(&mut self, text: &str) {
         if let Some(e) = text.strip_prefix("hata\t") {
@@ -378,8 +424,9 @@ impl Ui {
             self.agenda.list.push(Reminder { at: (t + d) * DAY + h * 3600, every, dom: 1, done: d == 0 && h == 9, title: title.into() });
         }
         self.agenda.events = vec![
-            Event { at: t * DAY, end: (t + 1) * DAY, whole_day: true, title: "Resmî tatil".into() },
-            Event { at: t * DAY + 18 * 3600, end: t * DAY + 19 * 3600, whole_day: false, title: "Akşam yemeği, Deniz ile".into() },
+            Event { at: t * DAY, end: (t + 1) * DAY, whole_day: true, title: "Resmî tatil".into(), link: String::new() },
+            Event { at: t * DAY + 18 * 3600, end: t * DAY + 19 * 3600, whole_day: false, title: "Akşam yemeği, Deniz ile".into(), link: String::new() },
+            Event { at: t * DAY + 13 * 3600, end: (t + 1) * DAY, whole_day: false, title: "Tasarım toplantısı".into(), link: "https://meet.google.com/abc-defg-hij".into() },
         ];
     }
 }
@@ -397,7 +444,7 @@ mod tests {
         a.events = parse_events(&format!("{}\t{}\t0\ttoplantı", now + 900, now + 1800));
         assert_eq!(a.next(now), Some(now + 60));
         assert!(a.due(now).is_empty());
-        let names = |v: Vec<(String, i64, bool)>| v.into_iter().map(|d| (d.0, d.2)).collect::<Vec<_>>();
+        let names = |v: Vec<Due>| v.into_iter().map(|d| (d.title, d.missed)).collect::<Vec<_>>();
         a.save_off(now + 60, |v| assert_eq!(names(v), [("çay".to_string(), false)]));
         a.save_off(now + 130, |v| assert_eq!(names(v), [("ilaç".to_string(), false)]));
         assert_eq!(a.list.iter().find(|r| r.title == "ilaç").unwrap().at, now + 120 + DAY);
@@ -407,9 +454,19 @@ mod tests {
         assert_eq!(format(&parse(&format(&a.list))), format(&a.list));
     }
 
+    #[test]
+    fn toplanti_uyarisinda_katil_dugmesi_olur() {
+        let t = days(2026, 12, 29) * DAY;
+        let mut a = Agenda { seen: t, ..Default::default() };
+        a.events = parse_events(&format!("{}\t{}\t0\tToplantı\thttps://meet.google.com/abc-defg-hij\n{}\t{}\t0\tYemek\n", t + 700, t + 1800, t + 700, t + 1800));
+        let live: Vec<Live> = a.due(t + 100).into_iter().map(due_live).collect();
+        assert_eq!((&live[0].later, &live[0].other), (&Some(Later::Join("https://meet.google.com/abc-defg-hij".into())), &Some(Later::Remind("Toplantı".into()))));
+        assert_eq!((&live[1].later, &live[1].other), (&Some(Later::Remind("Yemek".into())), &None));
+    }
+
     impl Agenda {
         /// Denemede gerçek dosyaya yazılmasın diye geçici klasör kullanılır.
-        fn save_off(&mut self, now: i64, check: impl Fn(Vec<(String, i64, bool)>)) {
+        fn save_off(&mut self, now: i64, check: impl Fn(Vec<Due>)) {
             std::env::set_var("CONTROL_WHEEL_DATA", std::env::temp_dir().join("cw-deneme"));
             check(self.due(now));
         }
