@@ -46,12 +46,12 @@ pub fn kind(path: &str) -> Option<Kind> {
 }
 
 /// Bir türün çevrilebileceği biçimler: düğme yazısı ve komut adı.
-pub fn formats(k: Kind) -> &'static [(&'static str, &'static str)] {
+pub fn formats(k: Kind) -> Vec<(&'static str, &'static str)> {
     match k {
-        Kind::Image => &[("JPG", "jpg"), ("PNG", "png"), ("PDF", "pdf"), ("BMP", "bmp"), ("TIFF", "tiff")],
-        Kind::Audio => &[("MP3", "mp3"), ("M4A", "m4a"), ("WAV", "wav"), ("FLAC", "flac")],
-        Kind::Video => &[("MP4", "mp4"), ("Küçük MP4", "kucuk"), ("MP3", "mp3")],
-        Kind::Pdf => &[("PNG", "png"), ("JPG", "jpg")],
+        Kind::Image => vec![("JPG", "jpg"), ("PNG", "png"), ("PDF", "pdf"), ("BMP", "bmp"), ("TIFF", "tiff")],
+        Kind::Audio => vec![("MP3", "mp3"), ("M4A", "m4a"), ("WAV", "wav"), ("FLAC", "flac")],
+        Kind::Video => vec![("MP4", "mp4"), (t!("Küçük MP4", "Small MP4"), "kucuk"), ("MP3", "mp3")],
+        Kind::Pdf => vec![("PNG", "png"), ("JPG", "jpg")],
     }
 }
 
@@ -445,7 +445,7 @@ fn pdf_pages(file: &str, job: &mut Job) -> Result<PathBuf> {
     if n > 1 {
         // Çok sayfalı belge kendi klasörüne açılır.
         let made = (1..1000)
-            .map(|i| dir.join(if i == 1 { format!("{stem} sayfaları") } else { format!("{stem} sayfaları ({i})") }))
+            .map(|i| dir.join(if i == 1 { tf!("{stem} sayfaları", "{stem} pages") } else { tf!("{stem} sayfaları ({i})", "{stem} pages ({i})") }))
             .find(|d| fs::create_dir(d).is_ok());
         dir = made.ok_or(windows::core::Error::from(E_FAIL))?;
     }
@@ -518,7 +518,7 @@ fn media(file: &str, job: &mut Job) -> Result<PathBuf> {
     let source = StorageFile::GetFileFromPathAsync(&HSTRING::from(file))?.join()?;
     let profile = profile(job.tag, &source)?;
     let ext = if job.tag == "kucuk" { "mp4" } else { job.tag };
-    let name = if job.tag == "kucuk" { format!("{stem} küçük") } else { stem };
+    let name = if job.tag == "kucuk" { tf!("{stem} küçük", "{stem} small") } else { stem };
     into_file(&dir, &name, ext, |to| {
         let dest = StorageFile::GetFileFromPathAsync(&HSTRING::from(to.as_os_str()))?.join()?;
         let ready = MediaTranscoder::new()?.PrepareFileTranscodeAsync(&source, &dest, &profile)?.join()?;

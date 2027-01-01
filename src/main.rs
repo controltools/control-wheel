@@ -1,20 +1,28 @@
 #![windows_subsystem = "windows"]
 
+#[macro_use]
+mod lang;
 mod apps;
+mod battery;
 mod calendar;
+mod caps;
+mod claude;
 mod clips;
 mod convert;
 mod count;
 mod dnd;
 mod draw;
 mod edit;
+mod english;
 mod eyes;
 mod film;
 mod find;
 mod fresh;
 mod helper;
+mod hotkey;
 mod hush;
 mod ics;
+mod json;
 mod kit;
 mod launch;
 mod lyrics;
@@ -32,7 +40,9 @@ mod play;
 mod qr;
 mod rec;
 mod sample;
+mod say;
 mod scan;
+mod screen;
 mod share;
 mod store;
 mod switches;
@@ -48,6 +58,7 @@ mod watch;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    lang::inherit();
     match args.get(1).map(String::as_str) {
         Some("--scan") => {
             if scan::run().is_err() {
@@ -79,6 +90,8 @@ fn main() {
         Some("--sesler") if args.len() == 3 => switches::print_sessions(&args[2]),
         #[cfg(feature = "dev")]
         Some("--film-oku") if args.len() == 3 => film::inspect(&args[2]),
+        Some("--haber") => std::process::exit(say::run(&args[2..])),
+        Some(claude::FLAG) => claude::hook(),
         Some("--telefon") if args.len() == 3 => share::run(args[2].parse().unwrap_or(0)),
         Some("--guc") if args.len() == 3 => kit::power(&args[2]),
         #[cfg(feature = "dev")]

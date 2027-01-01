@@ -38,6 +38,8 @@ pub enum Sig {
     Cams(Vec<u32>),
     /// İndirmesi biten dosya.
     Got(String),
+    /// Caps Lock açık mı?
+    Caps(bool),
     /// Ada kapandı ya da işi bitirdi.
     End,
 }
@@ -74,6 +76,10 @@ pub fn run(to: isize, jobs: &str) {
         let tx = tx.clone();
         let _ = std::thread::Builder::new().stack_size(128 << 10).spawn(move || crate::fresh::listen(tx));
     }
+    if has("caps") {
+        let tx = tx.clone();
+        let _ = std::thread::Builder::new().stack_size(64 << 10).spawn(move || crate::caps::listen(tx));
+    }
     let mut next = None;
     if let Some(m) = &mut music {
         m.bind();
@@ -98,6 +104,9 @@ pub fn run(to: isize, jobs: &str) {
                 if told.first(&f) {
                     send(to, GOT, f.as_bytes());
                 }
+            }
+            Ok(Sig::Caps(on)) => {
+                send(to, CAPS, if on { b"1" } else { b"0" });
             }
             Ok(Sig::Words(text)) => {
                 if let Some((m, lines)) = music.as_mut().and_then(|m| m.lines_for.answer(&text).map(|(_, l)| (m, l))) {

@@ -4,6 +4,7 @@
 //! adı gider. Değiştirilmeden önceki duvar kağıdı saklanır ve geri konabilir.
 
 use crate::helper::{cover, send, THUMB, WALLS, WALLSET};
+use crate::lang::{pick, Two};
 use crate::launch::wide;
 use crate::net::{bytes, encode, text};
 use crate::pen::*;
@@ -22,15 +23,15 @@ const COLS: usize = 4;
 const PIC: (f32, f32) = (155.0, 80.0);
 
 /// Bölüm adı ve arama; ilk ikisi kendi kaynağından gelir.
-const SECTIONS: [(&str, &str); 8] = [
-    ("Bugün", ""),
-    ("Fotoğraf", ""),
-    ("Doğa", "100&q=nature landscape"),
-    ("Sakin", "100&q=calm lake"),
-    ("Şehir", "100&q=city night"),
-    ("Uzay", "100&q=space"),
-    ("Anime", "010&q=scenery"),
-    ("Sade", "100&q=minimalism"),
+const SECTIONS: [(Two, &str); 8] = [
+    (("Bugün", "Today"), ""),
+    (("Fotoğraf", "Photo"), ""),
+    (("Doğa", "Nature"), "100&q=nature landscape"),
+    (("Sakin", "Calm"), "100&q=calm lake"),
+    (("Şehir", "City"), "100&q=city night"),
+    (("Uzay", "Space"), "100&q=space"),
+    (("Anime", "Anime"), "010&q=scenery"),
+    (("Sade", "Minimal"), "100&q=minimalism"),
 ];
 
 #[derive(Default)]
@@ -117,18 +118,19 @@ impl Ui {
         let w = &self.walls;
         let mut x = 0.0;
         for (i, (name, _)) in SECTIONS.iter().enumerate() {
+            let name = pick(*name);
             let cw = p.width(name, 12.0) + 21.0;
             p.chip(name, x, 1.0, cw, 26.0, Act::WallSection(i), w.section == i);
             x += cw + 4.0;
         }
         let day = self.set.daily_wall;
-        p.chip("Her gün", BODY_W - 74.0, 1.0, 74.0, 26.0, Act::WallDaily, day);
+        p.chip(t!("Her gün", "Daily"), BODY_W - 74.0, 1.0, 74.0, 26.0, Act::WallDaily, day);
         if w.undo {
-            p.chip("Eskisi", BODY_W - 144.0, 1.0, 64.0, 26.0, Act::WallUndo, false);
+            p.chip(t!("Eskisi", "Undo"), BODY_W - 144.0, 1.0, 64.0, 26.0, Act::WallUndo, false);
         }
         let top = 34.0;
         if w.rows.is_empty() {
-            let s = if w.busy { "Resimler geliyor…" } else { "Resimlere ulaşılamadı" };
+            let s = if w.busy { t!("Resimler geliyor…", "Pictures are loading…") } else { t!("Resimlere ulaşılamadı", "Could not reach the pictures") };
             p.center(s, BODY_W / 2.0, 112.0, 13.5, false, MUTE, 1.0, 400.0);
             return;
         }
@@ -144,7 +146,7 @@ impl Ui {
             self.thumb(p, &r[0], x, y, PIC, 10.0);
             if w.setting == Some(i) {
                 p.rect(x, y, PIC.0, PIC.1, 10.0, BLACK, 0.6);
-                p.center("İndiriliyor…", x + PIC.0 / 2.0, y + PIC.1 / 2.0, 12.0, true, INK, 1.0, 140.0);
+                p.center(t!("İndiriliyor…", "Downloading…"), x + PIC.0 / 2.0, y + PIC.1 / 2.0, 12.0, true, INK, 1.0, 140.0);
             } else if heat > 0.0 && !r[2].is_empty() {
                 p.rect(x, y + PIC.1 - 22.0, PIC.0, 22.0, 10.0, BLACK, 0.72 * heat);
                 p.center(&r[2], x + PIC.0 / 2.0, y + PIC.1 - 11.5, 10.5, false, INK, heat, PIC.0 - 14.0);
@@ -198,7 +200,7 @@ impl Ui {
     pub fn wall_daily_done(&mut self) {
         self.set.wall_day = crate::time::today();
         self.save_settings();
-        self.brief(Live { glyph: '\u{E91B}', text: "Duvar kağıdı yenilendi".into(), note: "Bugün".into(), ..Default::default() }, 3000);
+        self.brief(Live { glyph: '\u{E91B}', text: t!("Duvar kağıdı yenilendi", "Wallpaper changed").into(), note: t!("Bugün", "Today").into(), ..Default::default() }, 3000);
     }
 
     #[cfg(feature = "dev")]

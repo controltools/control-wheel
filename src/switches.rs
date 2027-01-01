@@ -203,7 +203,7 @@ fn sessions() -> windows::core::Result<Vec<Session>> {
                 continue;
             }
             let name = if system {
-                "Sistem sesleri".into()
+                t!("Sistem sesleri", "System sounds").into()
             } else {
                 let exe = path.rsplit('\\').next().unwrap_or("").to_string();
                 crate::sample::title_of(&path).unwrap_or(exe)

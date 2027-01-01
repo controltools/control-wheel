@@ -336,7 +336,7 @@ impl Ui {
         }
         self.set.update_told = today();
         self.save_settings();
-        self.show_or_wait(Live { glyph: '\u{E896}', text: "Yeni sürüm hazır".into(), note: v, later: Some(Later::Update), ..Default::default() }, 15_000);
+        self.show_or_wait(Live { glyph: '\u{E896}', text: t!("Yeni sürüm hazır", "New version ready").into(), note: v, later: Some(Later::Update), ..Default::default() }, 15_000);
     }
 
     pub fn update_came(&mut self, text: &str) {
@@ -363,13 +363,13 @@ impl Ui {
                 self.update = if by_hand || loading { Step::Latest } else { Step::Idle };
                 self.save_settings();
                 if loading {
-                    self.update_says("Program güncel", "Daha yeni bir sürüm yok");
+                    self.update_says(t!("Program güncel", "Up to date"), t!("Daha yeni bir sürüm yok", "There is no newer version"));
                 }
             }
             ("hazir", _) => match self.update_waits() {
                 Some(why) => {
                     self.update = Step::Idle;
-                    self.update_says("Şimdi güncellenemedi", why);
+                    self.update_says(t!("Şimdi güncellenemedi", "Could not update now"), why);
                 }
                 None => unsafe {
                     self.save_settings();
@@ -381,10 +381,10 @@ impl Ui {
                 if loading {
                     match why {
                         "klasor" => {
-                            self.launch("yeni", PAGE, Live { glyph: '\u{E896}', text: "İndirme sayfası açılıyor".into(), sub: "Programın klasörüne yazılamadı".into(), ..Default::default() });
+                            self.launch("yeni", PAGE, Live { glyph: '\u{E896}', text: t!("İndirme sayfası açılıyor", "Opening the download page").into(), sub: t!("Programın klasörüne yazılamadı", "Could not write to the app's folder").into(), ..Default::default() });
                         }
-                        "ag" => self.update_says("Güncelleme indirilemedi", "İnterneti denetleyip yeniden dene"),
-                        _ => self.update_says("Güncellenemedi", "İnen dosya doğrulanamadı, kurulmadı"),
+                        "ag" => self.update_says(t!("Güncelleme indirilemedi", "Could not download the update"), t!("İnterneti denetleyip yeniden dene", "Check the internet and try again")),
+                        _ => self.update_says(t!("Güncellenemedi", "Could not update"), t!("İnen dosya doğrulanamadı, kurulmadı", "The download could not be verified, not installed")),
                     }
                 }
             }
@@ -399,15 +399,15 @@ impl Ui {
     /// Kapanınca yarıda kalacak bir iş varsa ne yapılacağı.
     fn update_waits(&self) -> Option<&'static str> {
         if self.rec.on() {
-            Some("Önce ekran kaydını bitir")
+            Some(t!("Önce ekran kaydını bitir", "Stop the screen recording first"))
         } else if self.phone.on() {
-            Some("Önce telefon bağlantısını kapat")
+            Some(t!("Önce telefon bağlantısını kapat", "Close the phone connection first"))
         } else if self.data.timer.is_some() {
-            Some("Önce geri sayımın bitmesini bekle")
+            Some(t!("Önce geri sayımın bitmesini bekle", "Wait for the timer to finish first"))
         } else if self.kit.waiting() {
-            Some("Önce bilgisayarı kapatmaktan vazgeç")
+            Some(t!("Önce bilgisayarı kapatmaktan vazgeç", "Cancel the shutdown first"))
         } else if self.full {
-            Some("Tam ekrandan çıkınca yeniden dene")
+            Some(t!("Tam ekrandan çıkınca yeniden dene", "Try again after leaving full screen"))
         } else {
             None
         }
@@ -418,11 +418,11 @@ impl Ui {
             return;
         }
         if let Some(why) = self.update_waits() {
-            return self.show_live(Live { glyph: '\u{E896}', text: "Şimdi güncellenemez".into(), sub: why.into(), ..Default::default() }, 6000);
+            return self.show_live(Live { glyph: '\u{E896}', text: t!("Şimdi güncellenemez", "Cannot update now").into(), sub: why.into(), ..Default::default() }, 6000);
         }
         self.update = Step::Loading(Instant::now());
         self.update_run("--guncelle");
-        self.show_live(Live { glyph: '\u{E896}', text: "Güncelleme indiriliyor".into(), sub: "Ada birazdan yeni sürümle açılacak".into(), ..Default::default() }, 30_000);
+        self.show_live(Live { glyph: '\u{E896}', text: t!("Güncelleme indiriliyor", "Downloading the update").into(), sub: t!("Ada birazdan yeni sürümle açılacak", "The island will reopen with the new version").into(), ..Default::default() }, 30_000);
     }
 
     /// Ayarlardaki düğme: yeni sürüm varsa kurar, yoksa bakar.
@@ -439,16 +439,16 @@ impl Ui {
     pub fn update_label(&self) -> (String, bool) {
         let now = env!("CARGO_PKG_VERSION");
         if self.loading() {
-            return ("İndiriliyor…".into(), false);
+            return (t!("İndiriliyor…", "Downloading…").into(), false);
         }
         if let Some(v) = self.newer() {
-            return (format!("{v} sürümüne güncelle"), true);
+            return (tf!("{v} sürümüne güncelle", "Update to {v}"), true);
         }
         let s = match self.update {
-            Step::Looking => "Bakılıyor…".into(),
-            Step::Latest => format!("Sürüm {now} güncel"),
-            Step::Failed => "GitHub'a ulaşılamadı".into(),
-            _ => format!("Sürüm {now}, yenisine bak"),
+            Step::Looking => t!("Bakılıyor…", "Checking…").into(),
+            Step::Latest => tf!("Sürüm {now} güncel", "Version {now} is current"),
+            Step::Failed => t!("GitHub'a ulaşılamadı", "Could not reach GitHub").into(),
+            _ => tf!("Sürüm {now}, yenisine bak", "Version {now}, check for new"),
         };
         (s, false)
     }
@@ -456,9 +456,9 @@ impl Ui {
     /// Güncellemeden sonraki ilk açılış.
     pub fn after_update(&mut self, ok: bool) {
         let l = if ok {
-            Live { glyph: '\u{E73E}', text: "Güncellendi".into(), note: env!("CARGO_PKG_VERSION").into(), ..Default::default() }
+            Live { glyph: '\u{E73E}', text: t!("Güncellendi", "Updated").into(), note: env!("CARGO_PKG_VERSION").into(), ..Default::default() }
         } else {
-            Live { glyph: '\u{E896}', text: "Güncellenemedi".into(), sub: "Eski sürüm yeniden açıldı".into(), ..Default::default() }
+            Live { glyph: '\u{E896}', text: t!("Güncellenemedi", "Could not update").into(), sub: t!("Eski sürüm yeniden açıldı", "The old version was opened again").into(), ..Default::default() }
         };
         self.show_live(l, 6000);
     }

@@ -2,10 +2,11 @@
 
 use crate::draw::Rgb;
 use crate::helper;
+use crate::lang::pct;
 use crate::pages::ago;
 use crate::pen::*;
 use crate::time::now;
-use crate::ui::{Live, Ui, BODY_H, BODY_W};
+use crate::ui::{Live, Tap, Ui, BODY_H, BODY_W};
 use crate::watch::NOW_PX;
 
 pub struct Row {
@@ -64,6 +65,13 @@ fn color_of(art: &[u8]) -> Rgb {
     (v[0], v[1], v[2])
 }
 
+/// Yeni bildirimin kapalı adadaki hali; tıklanınca gönderen program açılır.
+fn toast_live(r: Row) -> Live {
+    let text = if r.body.is_empty() { r.title } else { format!("{}: {}", r.title, r.body) };
+    let tap = if r.id.is_empty() || r.id.contains("SystemToast") { Tap::Close } else { Tap::App(r.id, r.app.clone()) };
+    Live { glyph: '\u{EA8F}', text, note: r.app, tap, ..Default::default() }
+}
+
 impl Ui {
     pub fn enter_toasts(&mut self) {
         self.ask("bildirimler");
@@ -98,11 +106,11 @@ impl Ui {
                 let [mic, level, mute] = v[..] else { return true };
                 let live = if mic == 1 {
                     let g = if mute == 1 { '\u{EC54}' } else { '\u{E720}' };
-                    Live { glyph: g, text: if mute == 1 { "Mikrofon kapalı" } else { "Mikrofon açık" }.into(), ..Default::default() }
+                    Live { glyph: g, text: if mute == 1 { t!("Mikrofon kapalı", "Microphone off") } else { t!("Mikrofon açık", "Microphone on") }.into(), ..Default::default() }
                 } else {
                     let off = mute == 1 || level == 0;
                     let g = if off { '\u{E74F}' } else if level < 34 { '\u{E993}' } else if level < 67 { '\u{E994}' } else { '\u{E995}' };
-                    let note = if mute == 1 { "Kapalı".into() } else { format!("%{level}") };
+                    let note = if mute == 1 { t!("Kapalı", "Off").into() } else { pct(level) };
                     Live { glyph: g, note, bar: Some(if mute == 1 { 0.0 } else { level as f32 / 100.0 }), ..Default::default() }
                 };
                 self.brief(live, 1500);
@@ -111,9 +119,13 @@ impl Ui {
                 let t = text();
                 let v: Vec<&str> = t.split('\t').collect();
                 if let [name, on, battery] = v[..] {
-                    let note = if on != "1" { "Ayrıldı".into() } else if battery.is_empty() { "Bağlandı".into() } else { format!("%{battery} pil") };
+                    let note = if on != "1" { t!("Ayrıldı", "Disconnected").into() } else if battery.is_empty() { t!("Bağlandı", "Connected").into() } else { tf!("%{battery} pil", "{battery}% battery") };
                     self.brief(Live { glyph: '\u{E702}', text: name.into(), note, ..Default::default() }, 3000);
                 }
+            }
+            helper::CAPS => {
+                let text = if raw == b"1" { t!("Caps Lock açık", "Caps Lock on") } else { t!("Caps Lock kapalı", "Caps Lock off") };
+                self.brief(Live { glyph: '\u{E8D2}', text: text.into(), ..Default::default() }, 1500);
             }
             helper::TOAST => {
                 for r in parse(&text()) {
@@ -121,8 +133,7 @@ impl Ui {
                     if self.showing_file() {
                         continue;
                     }
-                    let text = if r.body.is_empty() { r.title } else { format!("{}: {}", r.title, r.body) };
-                    self.brief(Live { glyph: '\u{EA8F}', text, note: r.app, ..Default::default() }, 4500);
+                    self.brief(toast_live(r), 4500);
                 }
             }
             _ => return false,
@@ -132,6 +143,7 @@ impl Ui {
 
     /// Kaçırılsa da olur haber: ada açıkken, oyundayken ya da uyarı varken gösterilmez.
     pub fn brief(&mut self, live: Live, ms: u32) {
+        self.follow();
         if !self.full && !self.open && !self.alarmed() {
             self.show_live(live, ms);
         }
@@ -150,12 +162,12 @@ impl Ui {
     }
 
     pub fn draw_toasts(&mut self, p: &mut Pen) {
-        p.bold("Bildirimler", 4.0, 14.0, 13.5, INK, 200.0);
-        p.chip("Windows'ta aç", BODY_W - 194.0, 1.0, 112.0, 26.0, Act::ToastCenter, false);
-        p.chip("Temizle", BODY_W - 76.0, 1.0, 76.0, 26.0, Act::ToastClear, false);
+        p.bold(t!("Bildirimler", "Notifications"), 4.0, 14.0, 13.5, INK, 200.0);
+        p.chip(t!("Windows'ta aç", "Open in Windows"), BODY_W - 194.0, 1.0, 112.0, 26.0, Act::ToastCenter, false);
+        p.chip(t!("Temizle", "Clear"), BODY_W - 76.0, 1.0, 76.0, 26.0, Act::ToastClear, false);
         let Some(rows) = self.toasts.as_ref().filter(|r| !r.is_empty()) else {
             p.glyph('\u{EA8F}', BODY_W / 2.0, 86.0, 30.0, MUTE, 0.6);
-            let s = if self.toasts.is_some() { "Yeni bildirim yok" } else { "Bildirimler okunuyor…" };
+            let s = if self.toasts.is_some() { t!("Yeni bildirim yok", "No new notifications") } else { t!("Bildirimler okunuyor…", "Reading notifications…") };
             p.center(s, BODY_W / 2.0, 124.0, 14.0, false, MUTE, 1.0, 400.0);
             return;
         };
@@ -178,7 +190,7 @@ impl Ui {
         match a {
             Act::Toast(i) => {
                 let Some((id, app)) = self.toasts.as_ref().and_then(|t| t.get(i)).map(|r| (r.id.clone(), r.app.clone())) else { return };
-                self.launch("ac", &id, Live { glyph: '\u{EA8F}', text: app, note: "Açılıyor".into(), ..Default::default() });
+                self.open_app(&id, app);
             }
             Act::ToastClear => {
                 // Windows'un kendi listesine dokunulmaz, yalnızca adada gizlenir.
@@ -192,6 +204,11 @@ impl Ui {
             Act::ToastCenter => self.launch_quietly("git", "ms-actioncenter:"),
             _ => {}
         }
+    }
+
+    /// Bildirimi gönderen programı açar ya da açıksa öne getirir.
+    pub fn open_app(&mut self, id: &str, app: String) {
+        self.launch("ac", id, Live { glyph: '\u{EA8F}', text: app, note: t!("Açılıyor", "Opening").into(), ..Default::default() });
     }
 
     pub fn toast_count(&self) -> usize {
@@ -218,6 +235,14 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bildirime_tiklayinca_programi_acar() {
+        let tap = |line: &str| toast_live(parse(line).remove(0)).tap;
+        assert_eq!(tap("5\t100\tSohbet_x!App\tSohbet\tDeniz\tGeliyor musun?\n"), Tap::App("Sohbet_x!App".into(), "Sohbet".into()));
+        // Windows'un kendi uyarılarının açılacak bir programı yoktur.
+        assert_eq!(tap("6\t100\tWindows.SystemToast.SecurityAndMaintenance\tWindows\tGüncelleme\t\n"), Tap::Close);
+    }
 
     #[test]
     fn kapagin_rengi() {

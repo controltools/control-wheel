@@ -4,6 +4,7 @@
 //! anahtar vardır. Anahtarı bilmeyene hiçbir şey söylemez. Dosyalar internete çıkmaz.
 
 use crate::helper::{send, PHONE};
+use crate::json::{quote, Json};
 use crate::launch::wide;
 use crate::net::encode;
 use crate::pages::file_name;
@@ -29,11 +30,17 @@ const PORT: u16 = 47_800;
 /// Bu kadar saniye kullanılmayan bağlantı kapanır.
 const IDLE: u64 = 600;
 const MOST: usize = 12;
+/// Gidip gelen yazının en uzunu (bayt).
+pub const TEXT_MAX: usize = 64 << 10;
+/// Telefonda duran en çok yazı.
+const NOTES: usize = 5;
 
 struct Hub {
     to: isize,
     key: String,
     files: Mutex<Vec<String>>,
+    /// Bilgisayardan gönderilen yazılar, en yenisi başta.
+    notes: Mutex<Vec<String>>,
     last: AtomicU64,
     open: AtomicUsize,
     /// Haberler sık gönderilmesin.
@@ -103,10 +110,10 @@ fn key() -> String {
 
 pub fn run(to: isize) {
     let tell = |s: &str| send(to, PHONE, s.as_bytes());
-    let Some(ip) = address() else { return tell("hata\tAğ bağlantısı yok") };
-    let Ok(l) = TcpListener::bind((ip, PORT)).or_else(|_| TcpListener::bind((ip, 0))) else { return tell("hata\tBağlantı açılamadı") };
+    let Some(ip) = address() else { return tell(t!("hata\tAğ bağlantısı yok", "hata\tNo network connection")) };
+    let Ok(l) = TcpListener::bind((ip, PORT)).or_else(|_| TcpListener::bind((ip, 0))) else { return tell(t!("hata\tBağlantı açılamadı", "hata\tCould not open the connection")) };
     let port = l.local_addr().map_or(PORT, |a| a.port());
-    let hub = Arc::new(Hub { to, key: key(), files: Mutex::default(), last: AtomicU64::new(awake()), open: AtomicUsize::new(0), told: Mutex::new(None) });
+    let hub = Arc::new(Hub { to, key: key(), files: Mutex::default(), notes: Mutex::default(), last: AtomicU64::new(awake()), open: AtomicUsize::new(0), told: Mutex::new(None) });
     tell(&format!("adres\thttp://{ip}:{port}/{}", hub.key));
     let h = hub.clone();
     // Ada girdiden dosya listesini yazar; girdi kapanınca sunucu da biter.
@@ -115,6 +122,12 @@ pub fn run(to: isize) {
             let Ok(line) = line else { break };
             if let (Some(l), Ok(mut f)) = (line.strip_prefix("liste "), h.files.lock()) {
                 *f = l.split('\t').filter(|p| Path::new(p).is_file()).map(String::from).collect();
+                h.last.store(awake(), Relaxed);
+            }
+            if let (Some(Json::Str(t)), Ok(mut n)) = (line.strip_prefix("yazi ").and_then(Json::parse), h.notes.lock()) {
+                n.retain(|o| *o != t);
+                n.insert(0, t);
+                n.truncate(NOTES);
                 h.last.store(awake(), Relaxed);
             }
         }
@@ -237,16 +250,9 @@ fn runs(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|e| LIST.contains(&e.1.to_ascii_lowercase().as_str()))
 }
 
-fn json(s: &str) -> String {
-    let mut o = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' | '\\' => o.extend(['\\', c]),
-            c if c.is_control() => o += &format!("\\u{:04x}", c as u32),
-            c => o.push(c),
-        }
-    }
-    o + "\""
+/// Telefondaki sayfa, adanın dilinde.
+fn page() -> String {
+    if crate::lang::en() { PAGE.replacen("lang=\"tr\"", "lang=\"en\"", 1) } else { PAGE.into() }
 }
 
 impl Hub {
@@ -299,15 +305,17 @@ impl Hub {
                 self.last.store(awake(), Relaxed);
                 send(self.to, PHONE, b"bagli");
                 let safe = "Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'\r\n";
-                self.reply(&mut s, "200 OK", "text/html; charset=utf-8", safe, PAGE.as_bytes())
+                self.reply(&mut s, "200 OK", "text/html; charset=utf-8", safe, page().as_bytes())
             }
             ("GET", ["liste"]) => {
                 let files = self.files.lock().map(|f| f.clone()).unwrap_or_default();
                 let all: Vec<String> = files
                     .iter()
-                    .map(|f| format!("{{\"ad\":{},\"boy\":{},\"gor\":{}}}", json(file_name(f)), std::fs::metadata(f).map_or(0, |m| m.len()), mime(f).is_some()))
+                    .map(|f| format!("{{\"ad\":{},\"boy\":{},\"gor\":{}}}", quote(file_name(f)), std::fs::metadata(f).map_or(0, |m| m.len()), mime(f).is_some()))
                     .collect();
-                self.reply(&mut s, "200 OK", "application/json; charset=utf-8", "", format!("[{}]", all.join(",")).as_bytes())
+                let notes: Vec<String> = self.notes.lock().map(|n| n.iter().map(|t| quote(t)).collect()).unwrap_or_default();
+                let body = format!("{{\"dosya\":[{}],\"yazi\":[{}]}}", all.join(","), notes.join(","));
+                self.reply(&mut s, "200 OK", "application/json; charset=utf-8", "", body.as_bytes())
             }
             ("GET" | "HEAD", ["d", i, name]) => {
                 let file = self.files.lock().ok().and_then(|f| f.get(i.parse::<usize>().ok()?).cloned()).filter(|f| file_name(f) == *name);
@@ -320,7 +328,30 @@ impl Hub {
                 Some(len) => self.take(&mut s, name, len, &buf[end + 4..]),
                 None => self.reply(&mut s, "411 Length Required", "text/plain", "", b""),
             },
+            ("PUT", ["y"]) => self.hear(&mut s, ask.len.unwrap_or(0), &buf[end + 4..]),
             _ => self.missing(&mut s),
+        }
+    }
+
+    /// Telefonda yazılanı adaya iletir.
+    fn hear(&self, s: &mut TcpStream, len: u64, first: &[u8]) -> Result<()> {
+        if len > TEXT_MAX as u64 {
+            // Gelen okunmadan kapatılırsa telefon yanıtı göremez.
+            let left = len.saturating_sub(first.len() as u64).min(4 << 20);
+            std::io::copy(&mut Read::by_ref(s).take(left), &mut std::io::sink())?;
+            return self.reply(s, "413 Content Too Large", "text/plain; charset=utf-8", "", t!("Yazı çok uzun", "The text is too long").as_bytes());
+        }
+        let mut body = first[..first.len().min(len as usize)].to_vec();
+        let had = body.len();
+        body.resize(len as usize, 0);
+        s.read_exact(&mut body[had..])?;
+        match String::from_utf8(body).ok().filter(|t| !t.trim().is_empty()) {
+            Some(text) => {
+                self.last.store(awake(), Relaxed);
+                send(self.to, PHONE, format!("yazi\t{}", text.trim()).as_bytes());
+                self.reply(s, "200 OK", "text/plain", "", b"")
+            }
+            None => self.reply(s, "400 Bad Request", "text/plain; charset=utf-8", "", t!("Yazı boş", "The text is empty").as_bytes()),
         }
     }
 
@@ -356,7 +387,7 @@ impl Hub {
             }
             s.write_all(&buf[..n])?;
             left -= n as u64;
-            self.progress(&format!("Gönderiliyor: {name}"), to - from - left, to - from);
+            self.progress(&tf!("Gönderiliyor: {name}", "Sending: {name}"), to - from - left, to - from);
         }
         send(self.to, PHONE, format!("gitti\t{name}").as_bytes());
         Ok(())
@@ -365,13 +396,13 @@ impl Hub {
     /// Telefondan gelen dosyayı İndirilenler klasörüne yazar. Yarım kalan silinir.
     fn take(&self, s: &mut TcpStream, name: &str, len: u64, first: &[u8]) -> Result<()> {
         let refuse = |s: &mut TcpStream, why: &str| self.reply(s, "507 Insufficient Storage", "text/plain; charset=utf-8", "", why.as_bytes());
-        let Some(dir) = crate::fresh::folder() else { return refuse(s, "İndirilenler klasörü bulunamadı") };
+        let Some(dir) = crate::fresh::folder() else { return refuse(s, t!("İndirilenler klasörü bulunamadı", "The Downloads folder was not found")) };
         let mut room = 0;
         unsafe {
             let _ = GetDiskFreeSpaceExW(PCWSTR(wide(&dir.display().to_string()).as_ptr()), Some(&mut room), None, None);
         }
         if room < len.saturating_add(200 << 20) {
-            return refuse(s, "Bilgisayarda yer kalmadı");
+            return refuse(s, t!("Bilgisayarda yer kalmadı", "The computer has no space left"));
         }
         let name = safe_name(name);
         // Uzantısı bilerek farklı: yarım dosya "indi" diye haber verilmesin.
@@ -388,7 +419,7 @@ impl Hub {
                 }
                 f.write_all(&buf[..n])?;
                 got += n as u64;
-                self.progress(&format!("Geliyor: {name}"), got, len);
+                self.progress(&tf!("Geliyor: {name}", "Receiving: {name}"), got, len);
             }
             drop(f);
             if runs(&name) {
@@ -408,7 +439,7 @@ impl Hub {
             Err(e) => {
                 let _ = std::fs::remove_file(&half);
                 send(self.to, PHONE, format!("yarim\t{name}").as_bytes());
-                let _ = refuse(s, "Dosya yazılamadı");
+                let _ = refuse(s, t!("Dosya yazılamadı", "The file could not be written"));
                 Err(e)
             }
         }
@@ -447,6 +478,34 @@ mod tests {
         }
         let long = safe_name(&format!("{}.jpeg", "ş".repeat(300)));
         assert!(long.ends_with(".jpeg") && long.chars().count() < 120);
+    }
+
+    #[test]
+    fn telefon_sayfasi_adanin_dilinde() {
+        assert!(page().contains("<html lang=\"tr\">"));
+        crate::lang::in_english(|| assert!(page().contains("<html lang=\"en\">")));
+    }
+
+    #[test]
+    fn yazi_iki_yone_gider() {
+        let hub = Hub { to: 0, key: "k".into(), files: Mutex::default(), notes: Mutex::new(vec!["https://a.co \"x\"".into()]), last: AtomicU64::new(0), open: AtomicUsize::new(0), told: Mutex::new(None) };
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let ask = |head: &str, body: &[u8]| {
+            let mut c = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+            c.write_all(format!("{head} HTTP/1.1\r\nContent-Length: {}\r\n\r\n", body.len()).as_bytes()).unwrap();
+            c.write_all(body).unwrap();
+            let _ = hub.serve(l.accept().unwrap().0);
+            let mut s = String::new();
+            let _ = c.read_to_string(&mut s);
+            s
+        };
+        assert!(ask("GET /k/liste", b"").ends_with("{\"dosya\":[],\"yazi\":[\"https://a.co \\\"x\\\"\"]}"));
+        assert!(ask("PUT /k/y", "Merhaba ş".as_bytes()).starts_with("HTTP/1.1 200"));
+        for bad in [&b""[..], b" \n", b"\xff\xfe"] {
+            assert!(ask("PUT /k/y", bad).starts_with("HTTP/1.1 400"));
+        }
+        assert!(ask("PUT /baska/y", b"a").starts_with("HTTP/1.1 404"));
+        assert!(ask("PUT /k/y", &vec![b'a'; TEXT_MAX + 1]).starts_with("HTTP/1.1 413"));
     }
 
     #[test]

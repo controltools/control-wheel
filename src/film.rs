@@ -539,7 +539,7 @@ fn target() -> Option<PathBuf> {
     std::fs::create_dir_all(&dir).ok()?;
     let t = crate::time::now();
     let ((y, m, d), s) = (crate::time::civil(t.div_euclid(86_400)), t.rem_euclid(86_400));
-    let name = format!("Ekran kaydı {y}-{m:02}-{d:02} {:02}.{:02}.{:02}", s / 3600, s / 60 % 60, s % 60);
+    let name = tf!("Ekran kaydı {y}-{m:02}-{d:02} {:02}.{:02}.{:02}", "Screen recording {y}-{m:02}-{d:02} {:02}.{:02}.{:02}", s / 3600, s / 60 % 60, s % 60);
     (1..).map(|i| dir.join(if i == 1 { format!("{name}.mp4") } else { format!("{name} ({i}).mp4") })).find(|p| !p.exists())
 }
 
@@ -562,14 +562,14 @@ pub fn run(to: isize, area: Area, what: &str) {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         // Windows'un "N" sürümlerinde video bileşenleri ayrıca kurulur.
         if ["d3d11.dll", "mfplat.dll", "mfreadwrite.dll"].iter().any(|d| LoadLibraryW(PCWSTR(wide(d).as_ptr())).is_err()) {
-            return tell("hata\tBu Windows'ta video bileşenleri yok");
+            return tell(t!("hata\tBu Windows'ta video bileşenleri yok", "hata\tThis Windows has no video components"));
         }
         if !GraphicsCaptureSession::IsSupported().unwrap_or(false) {
-            return tell("hata\tBu Windows sürümü ekran kaydını desteklemiyor");
+            return tell(t!("hata\tBu Windows sürümü ekran kaydını desteklemiyor", "hata\tThis Windows version cannot record the screen"));
         }
-        let Some(path) = target() else { return tell("hata\tVideolar klasörü bulunamadı") };
+        let Some(path) = target() else { return tell(t!("hata\tVideolar klasörü bulunamadı", "hata\tThe Videos folder was not found")) };
         if room(&path) < ROOM {
-            return tell("hata\tDiskte yer kalmadı");
+            return tell(t!("hata\tDiskte yer kalmadı", "hata\tThe disk is full"));
         }
         SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED);
         let done = record(&path, area, what, &stop, &|| tell("basladi"));
@@ -585,7 +585,7 @@ pub fn run(to: isize, area: Area, what: &str) {
                 if std::fs::metadata(&path).is_ok_and(|m| m.len() < 4096) {
                     let _ = std::fs::remove_file(&path);
                 }
-                tell("hata\tEkran kartı kayda izin vermedi");
+                tell(t!("hata\tEkran kartı kayda izin vermedi", "hata\tThe graphics card refused to record"));
             }
         }
     }

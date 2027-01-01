@@ -2,6 +2,7 @@
 
 use crate::draw::Rgb;
 use crate::find;
+use crate::lang::{pick, plural};
 use crate::pages::{file_name, COLS};
 use crate::pen::*;
 use crate::store::{fold, is_game, Config, Entry};
@@ -224,10 +225,10 @@ impl Ui {
             _ => return,
         };
         if ids.is_empty() {
-            self.apps.toast = Some("Bu listede program yok".into());
+            self.apps.toast = Some(t!("Bu listede program yok", "There are no apps in this list").into());
             return;
         }
-        let live = Live { glyph: '\u{E768}', text: self.folder_name(f), note: format!("{} program", ids.len()), ..Default::default() };
+        let live = Live { glyph: '\u{E768}', text: self.folder_name(f), note: tf!("{} program", "{} apps", ids.len()), ..Default::default() };
         self.launch("hepsi", &ids.join("\t"), live);
     }
 
@@ -276,7 +277,7 @@ impl Ui {
             self.draw_tile(p, i, x, y);
         }
         if n == 0 {
-            let s = if self.scanning || self.index.apps.is_empty() { "Programlar taranıyor…" } else { "Sonuç yok" };
+            let s = if self.scanning || self.index.apps.is_empty() { t!("Programlar taranıyor…", "Looking for apps…") } else { t!("Sonuç yok", "No results") };
             p.center(s, BODY_W / 2.0, GRID_Y + 78.0, 14.0, false, MUTE, 1.0, 400.0);
         }
         p.c.clip = old;
@@ -295,9 +296,9 @@ impl Ui {
         p.hot(0.0, 0.0, BODY_W, FIELD_H, Act::Field);
         p.glyph('\u{E721}', 18.0, my, 13.0, MUTE, 1.0);
         let (s, c, typed): (String, Rgb, bool) = match &self.apps.rename {
-            Some((f, s)) if s.is_empty() => (if self.is_set(*f) { "Toplu açmaya ad ver, Enter ile kaydet" } else { "Klasör adını yaz, Enter ile kaydet" }.into(), MUTE, false),
+            Some((f, s)) if s.is_empty() => (if self.is_set(*f) { t!("Toplu açmaya ad ver, Enter ile kaydet", "Name the launch set, Enter saves it") } else { t!("Klasör adını yaz, Enter ile kaydet", "Type a folder name, Enter saves it") }.into(), MUTE, false),
             Some((_, s)) => (s.clone(), INK, true),
-            None if self.apps.query.is_empty() => ("Program, dosya, ayar ara ya da hesap yap".into(), MUTE, false),
+            None if self.apps.query.is_empty() => (t!("Program, dosya, ayar ara ya da hesap yap", "Search apps, files and settings, or calculate").into(), MUTE, false),
             None => (self.apps.query.clone(), INK, true),
         };
         let w = p.text(&s, 34.0, my - 0.5, 13.5, c, BODY_W - 260.0);
@@ -313,7 +314,9 @@ impl Ui {
         let status = if let Some(t) = &self.apps.toast {
             t.clone()
         } else if !self.apps.query.is_empty() {
-            format!("{} sonuç", self.apps.tiles.len())
+            let n = self.apps.tiles.len();
+            let s = plural(n);
+            tf!("{n} sonuç", "{n} result{s}")
         } else if let View::Folder(f) = self.apps.view {
             self.folder_name(f)
         } else {
@@ -360,7 +363,7 @@ impl Ui {
             Tile::Back => {
                 p.rect(ix, iy, size, size, size * 0.24, WHITE, 0.14);
                 p.glyph('\u{E72B}', cx, cy, 14.0, INK, 1.0);
-                "Geri".into()
+                t!("Geri", "Back").into()
             }
             Tile::Answer => {
                 p.rect(ix, iy, size, size, size * 0.24, accent(), 1.0);
@@ -370,7 +373,7 @@ impl Ui {
             Tile::Page(i) => {
                 p.rect(ix, iy, size, size, size * 0.24, WHITE, 0.14);
                 p.glyph('\u{E713}', cx, cy, 17.0, INK, 1.0);
-                find::PAGES[i].0.into()
+                pick(find::PAGES[i].0).into()
             }
             Tile::File(i) => {
                 let f = &self.apps.files[i];
@@ -380,7 +383,7 @@ impl Ui {
             Tile::Web => {
                 p.rect(ix, iy, size, size, size * 0.24, WHITE, 0.14);
                 p.glyph('\u{E774}', cx, cy, 17.0, INK, 1.0);
-                "Web'de ara".into()
+                t!("Web'de ara", "Search the web").into()
             }
         };
         p.center(&name, cx, y + 65.0, 11.0, false, INK, 0.9, CELL_W - 14.0);
@@ -479,9 +482,9 @@ impl Ui {
 
     /// Kopyalanan sonuçta binlik noktası olmaz; başka programlara öyle yapıştırılabilir.
     fn use_answer(&mut self) {
-        let s = self.apps.answer.replace('.', "");
+        let s = find::plain(&self.apps.answer);
         if crate::dnd::write_clipboard(self.hwnd, &s) {
-            self.show_live(Live { glyph: '\u{E8EF}', text: self.apps.answer.clone(), note: "Kopyalandı".into(), ..Default::default() }, 1800);
+            self.show_live(Live { glyph: '\u{E8EF}', text: self.apps.answer.clone(), note: t!("Kopyalandı", "Copied").into(), ..Default::default() }, 1800);
         }
     }
 
@@ -509,16 +512,16 @@ impl Ui {
             Some(Tile::Answer) => self.use_answer(),
             Some(&Tile::Page(i)) => {
                 let (name, _, uri) = find::PAGES[i];
-                self.launch("git", uri, Live { glyph: '\u{E713}', text: name.into(), note: "Açılıyor".into(), ..Default::default() });
+                self.launch("git", uri, Live { glyph: '\u{E713}', text: pick(name).into(), note: t!("Açılıyor", "Opening").into(), ..Default::default() });
             }
             Some(&Tile::File(i)) => {
                 let f = self.apps.files[i].clone();
-                self.launch("git", &f, Live { glyph: '\u{E8A5}', text: file_name(&f).into(), note: "Açılıyor".into(), ..Default::default() });
+                self.launch("git", &f, Live { glyph: '\u{E8A5}', text: file_name(&f).into(), note: t!("Açılıyor", "Opening").into(), ..Default::default() });
             }
             Some(Tile::Web) => {
                 let q = self.apps.query.trim().to_string();
                 let url = format!("https://www.google.com/search?q={}", crate::net::encode(&q));
-                self.launch("git", &url, Live { glyph: '\u{E774}', text: q, note: "Web'de".into(), ..Default::default() });
+                self.launch("git", &url, Live { glyph: '\u{E774}', text: q, note: t!("Web'de", "On the web").into(), ..Default::default() });
             }
             None => {}
         }
@@ -529,7 +532,7 @@ impl Ui {
         let app = &self.index.apps[a];
         let (id, text) = (app.id.clone(), app.name.clone());
         let icon = self.icons.get(&a).cloned();
-        self.launch(mode, &id, Live { icon, glyph: '\u{E71D}', text, note: "Açılıyor".into(), ..Default::default() });
+        self.launch(mode, &id, Live { icon, glyph: '\u{E71D}', text, note: t!("Açılıyor", "Opening").into(), ..Default::default() });
     }
 
     // ---- sağ tık menüsü ----
@@ -541,7 +544,7 @@ impl Ui {
             Some(&Tile::App(a)) => {
                 let app = &self.index.apps[a];
                 let fav = cfg.is_favorite(&app.id);
-                m.push(Item::Cmd(FAV, if fav { "Favorilerden çıkar" } else { "Favorilere ekle" }.into()));
+                m.push(Item::Cmd(FAV, if fav { t!("Favorilerden çıkar", "Remove from favourites") } else { t!("Favorilere ekle", "Add to favourites") }.into()));
                 let (mut sub, mut sets) = (Vec::new(), Vec::new());
                 for (f, e) in cfg.entries.iter().enumerate() {
                     if let Entry::Folder { name, ids, all } = e {
@@ -551,7 +554,7 @@ impl Ui {
                         }
                     }
                 }
-                for (list, new, name, title) in [(sub, NEW_FOLDER, "Yeni klasör", "Klasöre taşı"), (sets, NEW_SET, "Yeni toplu açma", "Toplu açmaya ekle")] {
+                for (list, new, name, title) in [(sub, NEW_FOLDER, t!("Yeni klasör", "New folder"), t!("Klasöre taşı", "Move to folder")), (sets, NEW_SET, t!("Yeni toplu açma", "New launch set"), t!("Toplu açmaya ekle", "Add to launch set"))] {
                     let mut list = list;
                     if !list.is_empty() {
                         list.push(Item::Line);
@@ -563,38 +566,38 @@ impl Ui {
                 let inside = plain && self.apps.view != View::Root;
                 if inside {
                     let set = matches!(self.apps.view, View::Folder(f) if self.is_set(f));
-                    m.push(Item::Cmd(OUT, if set { "Toplu açmadan çıkar" } else { "Klasörden çıkar" }.into()));
+                    m.push(Item::Cmd(OUT, if set { t!("Toplu açmadan çıkar", "Remove from launch set") } else { t!("Klasörden çıkar", "Remove from folder") }.into()));
                 }
                 if inside || (plain && fav) {
-                    m.push(Item::Cmd(LEFT, "Öne taşı".into()));
-                    m.push(Item::Cmd(RIGHT, "Arkaya taşı".into()));
+                    m.push(Item::Cmd(LEFT, t!("Öne taşı", "Move forward").into()));
+                    m.push(Item::Cmd(RIGHT, t!("Arkaya taşı", "Move back").into()));
                 }
                 m.push(Item::Line);
                 if !is_game(&app.id) {
-                    m.push(Item::Cmd(FRESH, "Yeni pencerede aç".into()));
+                    m.push(Item::Cmd(FRESH, t!("Yeni pencerede aç", "Open new window").into()));
                 }
                 if !app.id.contains('!') && !app.id.contains("://") {
-                    m.push(Item::Cmd(ADMIN, "Yönetici olarak aç".into()));
+                    m.push(Item::Cmd(ADMIN, t!("Yönetici olarak aç", "Run as administrator").into()));
                 }
                 if Path::new(&app.target).is_file() {
-                    m.push(Item::Cmd(WHERE, "Dosya konumuna git".into()));
+                    m.push(Item::Cmd(WHERE, t!("Dosya konumuna git", "Open file location").into()));
                 }
                 m.push(Item::Line);
-                m.push(Item::Cmd(HIDE, "Gizle".into()));
+                m.push(Item::Cmd(HIDE, t!("Gizle", "Hide").into()));
             }
             Some(&Tile::Folder(f)) => {
                 let set = self.is_set(f);
                 if set {
-                    m.push(Item::Cmd(OPEN_ALL, "Hepsini aç".into()));
+                    m.push(Item::Cmd(OPEN_ALL, t!("Hepsini aç", "Open all").into()));
                 }
-                m.push(Item::Cmd(ENTER, if set { "İçindekiler" } else { "Klasörü aç" }.into()));
-                m.push(Item::Cmd(RENAME, "Yeniden adlandır".into()));
-                m.push(Item::Cmd(LEFT, "Öne taşı".into()));
-                m.push(Item::Cmd(RIGHT, "Arkaya taşı".into()));
+                m.push(Item::Cmd(ENTER, if set { t!("İçindekiler", "Contents") } else { t!("Klasörü aç", "Open folder") }.into()));
+                m.push(Item::Cmd(RENAME, t!("Yeniden adlandır", "Rename").into()));
+                m.push(Item::Cmd(LEFT, t!("Öne taşı", "Move forward").into()));
+                m.push(Item::Cmd(RIGHT, t!("Arkaya taşı", "Move back").into()));
                 m.push(Item::Line);
-                m.push(Item::Cmd(DISBAND, if set { "Toplu açmayı sil" } else { "Klasörü dağıt" }.into()));
+                m.push(Item::Cmd(DISBAND, if set { t!("Toplu açmayı sil", "Delete launch set") } else { t!("Klasörü dağıt", "Ungroup folder") }.into()));
             }
-            Some(Tile::File(_)) => m.push(Item::Cmd(WHERE, "Dosya konumuna git".into())),
+            Some(Tile::File(_)) => m.push(Item::Cmd(WHERE, t!("Dosya konumuna git", "Open file location").into())),
             _ => {}
         }
         m
@@ -602,7 +605,7 @@ impl Ui {
 
     pub fn command(&mut self, cmd: usize) {
         if let Some(f) = self.apps.file().filter(|_| cmd == WHERE).cloned() {
-            return self.launch("goster", &f, Live { glyph: '\u{E8B7}', text: "Klasör".into(), note: "Açılıyor".into(), ..Default::default() });
+            return self.launch("goster", &f, Live { glyph: '\u{E8B7}', text: t!("Klasör", "Folder").into(), note: t!("Açılıyor", "Opening").into(), ..Default::default() });
         }
         let tile = self.apps.tiles.get(self.apps.sel).copied();
         // Sıra değişse de seçim aynı öğede kalsın.
@@ -618,7 +621,7 @@ impl Ui {
                 match cmd {
                     FAV if self.cfg().is_favorite(&id) => {
                         self.unfavorite(&id);
-                        self.apps.toast = Some(format!("{name} favorilerden çıkarıldı"));
+                        self.apps.toast = Some(tf!("{name} favorilerden çıkarıldı", "{name} removed from favourites"));
                     }
                     // Listeden çıkan program zaten kendi yerinde de duruyor.
                     OUT if folder.is_some_and(|f| self.is_set(f)) => {
@@ -634,7 +637,7 @@ impl Ui {
                         if !c.is_favorite(&id) {
                             c.entries.push(Entry::App(id));
                         }
-                        self.apps.toast = Some(format!("{name} favorilere eklendi"));
+                        self.apps.toast = Some(tf!("{name} favorilere eklendi", "{name} added to favourites"));
                     }
                     NEW_FOLDER | NEW_SET => {
                         let (c, all) = (self.cfg(), cmd == NEW_SET);
@@ -642,7 +645,7 @@ impl Ui {
                             c.unfile(&id);
                             c.unfavorite(&id, 0);
                         }
-                        c.entries.push(Entry::Folder { name: if all { "Toplu açma" } else { "Yeni klasör" }.into(), ids: vec![id], all });
+                        c.entries.push(Entry::Folder { name: if all { t!("Toplu açma", "Launch set") } else { t!("Yeni klasör", "New folder") }.into(), ids: vec![id], all });
                         let f = c.entries.len() - 1;
                         self.save();
                         self.view(View::Root, 0);
@@ -670,19 +673,19 @@ impl Ui {
                     WHERE => return self.start_app(a, "konum"),
                     HIDE => {
                         self.cfg().hidden.push(id);
-                        self.apps.toast = Some(format!("{name} gizlendi"));
+                        self.apps.toast = Some(tf!("{name} gizlendi", "{name} hidden"));
                     }
                     f if f >= ADD => {
                         if let Some(Entry::Folder { name: to, ids, .. }) = self.cfg().entries.get_mut(f - ADD) {
                             ids.push(id);
                             let to = to.clone();
-                            self.apps.toast = Some(format!("{name}, {to} listesine eklendi"));
+                            self.apps.toast = Some(tf!("{name}, {to} listesine eklendi", "{name} added to {to}"));
                         }
                     }
                     f if f >= MOVE => {
                         if let Some(to) = self.cfg().file_into(&id, f - MOVE) {
                             self.unfavorite(&id);
-                            self.apps.toast = Some(format!("{name}, {to} klasörüne taşındı"));
+                            self.apps.toast = Some(tf!("{name}, {to} klasörüne taşındı", "{name} moved to {to}"));
                         }
                     }
                     _ => return,

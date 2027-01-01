@@ -158,7 +158,7 @@ impl Pick {
         let (mut words, mut hot) = (Vec::new(), Vec::new());
         let c = Canvas::new(w as usize, h as usize, self.aid.bmp.pixels_mut());
         let mut p = Pen { c, k, ox: mid, oy: (60 - top) as f32, words: &mut words, hot: &mut hot, heat: &[] };
-        let (text, w) = if self.film { ("Kaydedilecek alanı çiz  ·  tüm ekran için tıkla  ·  vazgeçmek için Esc", 510.0) } else { ("Yazının üstünü çiz  ·  vazgeçmek için Esc", 340.0) };
+        let (text, w) = if self.film { (t!("Kaydedilecek alanı çiz  ·  tüm ekran için tıkla  ·  vazgeçmek için Esc", "Draw the area to record  ·  click for full screen  ·  Esc to cancel"), 510.0) } else { (t!("Yazının üstünü çiz  ·  vazgeçmek için Esc", "Draw over the text  ·  Esc to cancel"), 340.0) };
         p.rect(-w / 2.0, 0.0, w, 38.0, 19.0, BLACK, 0.85);
         p.center(text, 0.0, 18.5, 13.5, true, INK, 1.0, w - 20.0);
     }

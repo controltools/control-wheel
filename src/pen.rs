@@ -37,6 +37,24 @@ pub enum Later {
     Film,
     /// Yeni sürümü kur.
     Update,
+    /// Toplantının adresini aç.
+    Join(String),
+    /// Telefondan gelen bağlantıyı aç.
+    Open(String),
+}
+
+impl Later {
+    /// Düğmenin yazısı.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Later::Timer | Later::Remind(_) => t!("5 dk ertele", "Snooze 5 min"),
+            Later::Off => t!("Vazgeç", "Cancel"),
+            Later::Film => t!("Bitir", "Finish"),
+            Later::Update => t!("Güncelle", "Update"),
+            Later::Join(_) => t!("Katıl", "Join"),
+            Later::Open(_) => t!("Aç", "Open"),
+        }
+    }
 }
 
 /// Fareyle yapılabilecek işler.
@@ -81,6 +99,8 @@ pub enum Act {
     Day(i64),
     Month(i32),
     RemindDrop(usize),
+    /// Takvimdeki çevrimiçi toplantıya katıl.
+    Join(usize),
     CalLink,
     /// Ana sayfadaki sıradaki iş.
     Upcoming,
@@ -123,8 +143,9 @@ pub enum Act {
     Quit,
     /// Aynı anda çalan başka bir program.
     Session(usize),
-    /// Kapalı adadaki bildirimin düğmesi.
+    /// Kapalı adadaki bildirimin düğmesi ve varsa solundaki ikincisi.
     Later,
+    Other,
     /// Kapalı adada görünen dosya.
     Got,
     Fresh(usize),
@@ -147,6 +168,16 @@ pub enum Act {
     PhoneShow,
     PhoneOff,
     PhoneWall,
+    /// Panodaki yazıyı telefona gönder.
+    PhoneText,
+    /// Claude'un izin isteğine yanıt.
+    ClaudeYes,
+    ClaudeNo,
+    ClaudeSkip,
+    /// Ayarlarda sıradaki kısayol, ekran ve dil.
+    Hotkey,
+    Screen,
+    Lang,
     CountAdd,
     CountNext,
     CountDrop,
@@ -384,17 +415,17 @@ impl Pen<'_> {
 
 pub fn sky_name(code: i32) -> &'static str {
     match code {
-        0 => "Açık",
-        1 => "Az bulutlu",
-        2 => "Parçalı bulutlu",
-        3 => "Kapalı",
-        45 | 48 => "Sisli",
-        51..=57 => "Çiseliyor",
-        61..=67 => "Yağmurlu",
-        71..=77 => "Karlı",
-        80..=82 => "Sağanak yağışlı",
-        85 | 86 => "Kar sağanağı",
-        95..=99 => "Fırtınalı",
+        0 => t!("Açık", "Clear"),
+        1 => t!("Az bulutlu", "Mostly clear"),
+        2 => t!("Parçalı bulutlu", "Partly cloudy"),
+        3 => t!("Kapalı", "Overcast"),
+        45 | 48 => t!("Sisli", "Foggy"),
+        51..=57 => t!("Çiseliyor", "Drizzle"),
+        61..=67 => t!("Yağmurlu", "Rain"),
+        71..=77 => t!("Karlı", "Snow"),
+        80..=82 => t!("Sağanak yağışlı", "Showers"),
+        85 | 86 => t!("Kar sağanağı", "Snow showers"),
+        95..=99 => t!("Fırtınalı", "Thunderstorm"),
         _ => "",
     }
 }

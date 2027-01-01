@@ -4,6 +4,7 @@
 
 use crate::dnd::{clipboard_text, write_clipboard};
 use crate::helper::ring_aside;
+use crate::lang::{pick, Two};
 use crate::pen::*;
 use crate::qr::Qr;
 use crate::time::{clock, now};
@@ -59,7 +60,8 @@ impl Kit {
     }
 }
 
-pub const OFFS: [(u64, &str); 6] = [(15, "15 dk"), (30, "30 dk"), (45, "45 dk"), (60, "1 sa"), (90, "1,5 sa"), (120, "2 sa")];
+pub const OFFS: [(u64, Two); 6] =
+    [(15, ("15 dk", "15 min")), (30, ("30 dk", "30 min")), (45, ("45 dk", "45 min")), (60, ("1 sa", "1 h")), (90, ("1,5 sa", "1.5 h")), (120, ("2 sa", "2 h"))];
 
 /// Bir dakikanın saniyesi. Denemede kısaltılabilir.
 fn minute() -> u64 {
@@ -102,11 +104,11 @@ pub fn power(what: &str) {
 
 fn quality(ms: i32, lost: i32) -> &'static str {
     match (ms, lost) {
-        (_, 10..) => "bağlantı kopuyor",
-        (..30, _) => "çok iyi",
-        (..60, _) => "iyi",
-        (..120, _) => "orta",
-        _ => "yavaş",
+        (_, 10..) => t!("bağlantı kopuyor", "connection drops"),
+        (..30, _) => t!("çok iyi", "excellent"),
+        (..60, _) => t!("iyi", "good"),
+        (..120, _) => t!("orta", "fair"),
+        _ => t!("yavaş", "slow"),
     }
 }
 
@@ -186,7 +188,7 @@ impl Ui {
     /// Son dakika uyarısı. Ses çalmaz; uyuyanı uyandırmasın.
     pub fn show_warning(&mut self) {
         let sleep = self.kit.off.is_some_and(|o| o.1);
-        let text = if sleep { "Bilgisayar uyuyacak" } else { "Bilgisayar kapanacak" };
+        let text = if sleep { t!("Bilgisayar uyuyacak", "The computer will sleep") } else { t!("Bilgisayar kapanacak", "The computer will shut down") };
         self.interrupt(Live { glyph: '\u{E7E8}', text: text.into(), alarm: true, later: Some(Later::Off), ..Default::default() }, 70_000);
     }
 
@@ -200,16 +202,21 @@ impl Ui {
             Later::Remind(title) => {
                 self.agenda.again(&title, now(), 5 * minute() as i64);
                 self.check_due();
-                Some(Live { glyph: '\u{EA8F}', text: title, note: "5 dk sonra".into(), ..Default::default() })
+                Some(Live { glyph: '\u{EA8F}', text: title, note: t!("5 dk sonra", "In 5 min").into(), ..Default::default() })
             }
             Later::Film => {
                 self.rec_stop();
                 return;
             }
             Later::Update => return self.update_now(),
+            Later::Join(link) => return self.join(&link),
+            Later::Open(link) => {
+                let live = Live { glyph: '\u{E71B}', text: t!("Bağlantı", "Link").into(), note: t!("Açılıyor", "Opening").into(), ..Default::default() };
+                return self.launch("git", &link, live);
+            }
             Later::Off => {
                 self.cancel_off();
-                Some(Live { glyph: '\u{E7E8}', text: "Vazgeçildi".into(), note: "Açık kalacak".into(), ..Default::default() })
+                Some(Live { glyph: '\u{E7E8}', text: t!("Vazgeçildi", "Cancelled").into(), note: t!("Açık kalacak", "Staying on").into(), ..Default::default() })
             }
         };
         match done {
@@ -241,15 +248,15 @@ impl Ui {
         let live = match kind {
             "renk" if write_clipboard(self.hwnd, val) => {
                 let n = u32::from_str_radix(val.trim_start_matches('#'), 16).unwrap_or(0) | 0xFF00_0000;
-                Live { icon: Some(n.to_le_bytes().repeat(16)), round: true, text: val.into(), note: "Kopyalandı".into(), ..Default::default() }
+                Live { icon: Some(n.to_le_bytes().repeat(16)), round: true, text: val.into(), note: t!("Kopyalandı", "Copied").into(), ..Default::default() }
             }
-            "yazi" if val.trim().is_empty() => Live { glyph, text: "Yazı bulunamadı".into(), ..Default::default() },
+            "yazi" if val.trim().is_empty() => Live { glyph, text: t!("Yazı bulunamadı", "No text found").into(), ..Default::default() },
             "yazi" if write_clipboard(self.hwnd, val) => {
                 let sub = val.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect();
-                Live { glyph, text: "Yazı kopyalandı".into(), sub, ..Default::default() }
+                Live { glyph, text: t!("Yazı kopyalandı", "Text copied").into(), sub, ..Default::default() }
             }
-            "yok" => Live { glyph, text: "Yazı tanıma bu Windows'ta yüklü değil".into(), ..Default::default() },
-            _ => Live { glyph, text: "Kopyalanamadı".into(), ..Default::default() },
+            "yok" => Live { glyph, text: t!("Yazı tanıma bu Windows'ta yüklü değil", "Text recognition is not installed on this Windows").into(), ..Default::default() },
+            _ => Live { glyph, text: t!("Kopyalanamadı", "Could not copy").into(), ..Default::default() },
         };
         self.show_live(live, 3000);
     }
@@ -267,18 +274,18 @@ impl Ui {
         self.draw_off(p);
         let (x, w, h) = (212.0, 232.0, 45.0);
         let net = match self.kit.net {
-            Net::Idle => ("İnternet testi".to_string(), "Gecikmeyi ölçer, basınca çalışır".to_string(), INK),
-            Net::Busy => ("Ölçülüyor…".into(), "Birkaç saniye sürer".into(), INK),
-            Net::Done(..0, _, _, modem) => ("İnternet yok".into(), if modem >= 0 { "Modem yanıt veriyor, sorun dışarıda" } else { "Modem de yanıt vermiyor" }.into(), ORANGE),
+            Net::Idle => (t!("İnternet testi", "Internet test").to_string(), t!("Gecikmeyi ölçer, basınca çalışır", "Measures the delay, press to run").to_string(), INK),
+            Net::Busy => (t!("Ölçülüyor…", "Measuring…").into(), t!("Birkaç saniye sürer", "Takes a few seconds").into(), INK),
+            Net::Done(..0, _, _, modem) => (t!("İnternet yok", "No internet").into(), if modem >= 0 { t!("Modem yanıt veriyor, sorun dışarıda", "The modem answers, the problem is outside") } else { t!("Modem de yanıt vermiyor", "The modem does not answer either") }.into(), ORANGE),
             Net::Done(ms, worst, lost, modem) => {
                 let m = if modem > 0 { format!("Modem {modem}, ") } else if modem == 0 { "Modem <1, ".into() } else { String::new() };
-                let l = if lost > 0 { format!("kayıp %{lost}") } else { "kayıp yok".into() };
-                (format!("{ms} ms · {}", quality(ms, lost)), format!("{m}en çok {worst} ms, {l}"), if ms >= 120 || lost >= 10 { ORANGE } else { INK })
+                let l = if lost > 0 { tf!("kayıp %{lost}", "{lost}% lost") } else { t!("kayıp yok", "none lost").into() };
+                (format!("{ms} ms · {}", quality(ms, lost)), tf!("{m}en çok {worst} ms, {l}", "{m}worst {worst} ms, {l}"), if ms >= 120 || lost >= 10 { ORANGE } else { INK })
             }
         };
         let rows = [
-            (Act::PickText, '\u{E8D2}', "Ekrandan yazı al".to_string(), "Alanı seç, içindeki yazı kopyalansın".to_string(), INK),
-            (Act::PickColor, '\u{EF3C}', "Renk seç".into(), "Bir noktaya tıkla, kodu kopyalansın".into(), INK),
+            (Act::PickText, '\u{E8D2}', t!("Ekrandan yazı al", "Text from screen").to_string(), t!("Alanı seç, içindeki yazı kopyalansın", "Select an area to copy the text in it").to_string(), INK),
+            (Act::PickColor, '\u{EF3C}', t!("Renk seç", "Pick a colour").into(), t!("Bir noktaya tıkla, kodu kopyalansın", "Click a point to copy its code").into(), INK),
             (Act::NetTest, '\u{E774}', net.0, net.1, net.2),
         ];
         for (i, (act, g, name, note, c)) in rows.iter().enumerate() {
@@ -292,8 +299,8 @@ impl Ui {
         let (y, on) = (3.0 * (h + 8.0), self.rec.on());
         p.card(x, y, w, h, Some(Act::Film));
         p.glyph(if on { '\u{E71A}' } else { '\u{E714}' }, x + 24.0, y + h / 2.0, 17.0, if on { RED } else { accent() }, 1.0);
-        p.bold(if on { "Kaydı bitir" } else { "Ekran kaydı" }, x + 46.0, y + 14.5, 13.0, INK, 110.0);
-        p.text(&if on { self.rec.time() } else { "Alan ya da tüm ekran".into() }, x + 46.0, y + 31.0, 11.0, MUTE, 112.0);
+        p.bold(if on { t!("Kaydı bitir", "Stop recording") } else { t!("Ekran kaydı", "Screen recording") }, x + 46.0, y + 14.5, 13.0, INK, 110.0);
+        p.text(&if on { self.rec.time() } else { t!("Alan ya da tüm ekran", "An area or full screen").into() }, x + 46.0, y + 31.0, 11.0, MUTE, 112.0);
         if !on {
             for (i, (act, g, on)) in [(Act::FilmSound, '\u{E767}', self.set.rec_sound), (Act::FilmMic, '\u{E720}', self.set.rec_mic)].into_iter().enumerate() {
                 let (cx, cy) = (x + w - 62.0 + i as f32 * 33.0, y + 7.5);
@@ -311,24 +318,24 @@ impl Ui {
         p.card(0.0, 0.0, w, BODY_H, None);
         if let Some((at, sleep)) = self.kit.off {
             let left = at.saturating_duration_since(Instant::now()).as_secs() as i64;
-            p.center(if sleep { "Uykuya geçecek" } else { "Kapanacak" }, w / 2.0, 24.0, 13.5, true, INK, 1.0, 180.0);
+            p.center(if sleep { t!("Uykuya geçecek", "Going to sleep") } else { t!("Kapanacak", "Shutting down") }, w / 2.0, 24.0, 13.5, true, INK, 1.0, 180.0);
             p.center(&self.kit.left(), w / 2.0, 76.0, 32.0, false, ORANGE, 1.0, 180.0);
-            p.center(&format!("Saat {}", clock(now() + left)), w / 2.0, 108.0, 12.0, false, MUTE, 1.0, 180.0);
-            p.chip("15 dk ekle", 14.0, 132.0, w - 28.0, 28.0, Act::OffMore, false);
-            p.chip("Vazgeç", 14.0, 166.0, w - 28.0, 28.0, Act::OffStop, true);
+            p.center(&tf!("Saat {}", "At {}", clock(now() + left)), w / 2.0, 108.0, 12.0, false, MUTE, 1.0, 180.0);
+            p.chip(t!("15 dk ekle", "Add 15 min"), 14.0, 132.0, w - 28.0, 28.0, Act::OffMore, false);
+            p.chip(t!("Vazgeç", "Cancel"), 14.0, 166.0, w - 28.0, 28.0, Act::OffStop, true);
             return;
         }
-        p.bold("Bilgisayarı", 16.0, 21.0, 13.5, INK, 150.0);
+        p.bold(t!("Bilgisayarı", "Computer"), 16.0, 21.0, 13.5, INK, 150.0);
         let s = self.kit.sleep;
-        p.chip("Kapat", 14.0, 38.0, 83.0, 26.0, Act::OffMode(false), !s);
-        p.chip("Uyut", 103.0, 38.0, 83.0, 26.0, Act::OffMode(true), s);
+        p.chip(t!("Kapat", "Shut down"), 14.0, 38.0, 83.0, 26.0, Act::OffMode(false), !s);
+        p.chip(t!("Uyut", "Sleep"), 103.0, 38.0, 83.0, 26.0, Act::OffMode(true), s);
         for (i, (_, n)) in OFFS.iter().enumerate() {
             let (x, y) = (14.0 + (i % 3) as f32 * 59.0, 74.0 + (i / 3) as f32 * 50.0);
             p.rect(x, y, 54.0, 44.0, 12.0, WHITE, 0.09 + 0.1 * p.heat(Act::Off(i)));
-            p.center(n, x + 27.0, y + 21.5, 12.5, true, INK, 1.0, 52.0);
+            p.center(pick(*n), x + 27.0, y + 21.5, 12.5, true, INK, 1.0, 52.0);
             p.hot(x, y, 54.0, 44.0, Act::Off(i));
         }
-        p.center("Son dakikada haber verir", w / 2.0, 186.0, 11.0, false, MUTE, 1.0, 180.0);
+        p.center(t!("Son dakikada haber verir", "Warns in the last minute"), w / 2.0, 186.0, 11.0, false, MUTE, 1.0, 180.0);
     }
 
     fn draw_link(&self, p: &mut Pen) {
@@ -337,10 +344,10 @@ impl Ui {
         let mid = x + w / 2.0;
         let Some(q) = self.kit.code.as_ref().filter(|_| !self.kit.link.is_empty()) else {
             p.glyph('\u{ED14}', mid, 66.0, 34.0, MUTE, 0.8);
-            p.center("Telefona link", mid, 108.0, 13.5, true, INK, 1.0, w - 20.0);
+            p.center(t!("Telefona link", "Link to phone"), mid, 108.0, 13.5, true, INK, 1.0, w - 20.0);
             let long = !self.kit.link.is_empty();
-            p.center(if long { "Bu link çok uzun" } else { "Bir link kopyala, burada" }, mid, 129.0, 11.5, false, MUTE, 1.0, w - 16.0);
-            p.center(if long { "QR koda sığmıyor" } else { "telefonla okutulan koda döner" }, mid, 145.0, 11.5, false, MUTE, 1.0, w - 16.0);
+            p.center(if long { t!("Bu link çok uzun", "This link is too long") } else { t!("Bir link kopyala, burada", "Copy a link and it turns") }, mid, 129.0, 11.5, false, MUTE, 1.0, w - 16.0);
+            p.center(if long { t!("QR koda sığmıyor", "It does not fit in a QR code") } else { t!("telefonla okutulan koda döner", "into a code your phone can scan") }, mid, 145.0, 11.5, false, MUTE, 1.0, w - 16.0);
             return;
         };
         crate::phone::draw_code(p, q, mid, 92.0, 166.0);

@@ -1,5 +1,6 @@
 //! Görev yöneticisi sayfası: bilgisayarın yükü ve onu kullanan programlar.
 
+use crate::lang::{dec, pct, pick, Two};
 use crate::pen::*;
 use crate::ui::{Ui, BODY_H, BODY_W};
 use std::collections::VecDeque;
@@ -28,22 +29,22 @@ pub struct Tasks {
 
 const PAST: usize = 48;
 pub const TASK_ROWS: f32 = 4.0;
-const NAMES: [&str; 5] = ["İşlemci", "Bellek", "Ekran kartı", "Disk", "İnternet"];
+const NAMES: [Two; 5] = [("İşlemci", "CPU"), ("Bellek", "Memory"), ("Ekran kartı", "GPU"), ("Disk", "Disk"), ("İnternet", "Internet")];
 
 fn speed(b: f32) -> String {
     let mb = b / (1 << 20) as f32;
     if mb >= 10.0 {
-        format!("{mb:.0} MB/sn")
+        tf!("{mb:.0} MB/sn", "{mb:.0} MB/s")
     } else if mb >= 0.1 {
-        format!("{mb:.1} MB/sn").replace('.', ",")
+        dec(tf!("{mb:.1} MB/sn", "{mb:.1} MB/s"))
     } else {
-        format!("{:.0} KB/sn", b / 1024.0)
+        tf!("{:.0} KB/sn", "{:.0} KB/s", b / 1024.0)
     }
 }
 
 pub fn mem_text(b: u64) -> String {
     let mb = b as f64 / (1 << 20) as f64;
-    if mb >= 1000.0 { format!("{:.1} GB", mb / 1024.0).replace('.', ",") } else { format!("{mb:.0} MB") }
+    if mb >= 1000.0 { dec(format!("{:.1} GB", mb / 1024.0)) } else { format!("{mb:.0} MB") }
 }
 
 impl Tasks {
@@ -72,7 +73,7 @@ impl Ui {
                 p.pop_front();
             }
         }
-        t.text = [format!("%{cpu:.0}"), format!("%{:.0}", used / total.max(1.0) * 100.0), format!("%{gpu:.0}"), speed(disk), speed(down)];
+        t.text = [pct(format_args!("{cpu:.0}")), pct(format_args!("{:.0}", used / total.max(1.0) * 100.0)), pct(format_args!("{gpu:.0}")), speed(disk), speed(down)];
         t.note = [String::new(), mem_text(used as u64), String::new(), String::new(), format!("↑ {}", speed(up))];
         t.rows = lines
             .filter_map(|l| {
@@ -101,7 +102,7 @@ impl Ui {
         for i in 0..5 {
             let x = i as f32 * (cw + gap);
             p.card(x, 0.0, cw, ch, None);
-            p.text(NAMES[i], x + 12.0, 14.0, 11.0, MUTE, cw - 20.0);
+            p.text(pick(NAMES[i]), x + 12.0, 14.0, 11.0, MUTE, cw - 20.0);
             p.bold(if t.text[i].is_empty() { "…" } else { &t.text[i] }, x + 12.0, 31.0, 15.0, INK, cw - 20.0);
             p.right(&t.note[i], x + cw - 10.0, 14.0, 10.0, MUTE, 66.0);
             // Yüzdeler 0-100 arasına, hızlar kendi en yükseğine göre çizilir.
@@ -117,8 +118,8 @@ impl Ui {
         }
         // Başlıklar sıralamayı değiştirir.
         let y = 82.0;
-        p.text("Program", 12.0, y, 11.5, MUTE, 200.0);
-        let cols = [(430.0, "İşlemci"), (510.0, "Bellek"), (586.0, "Ekran kartı")];
+        p.text(t!("Program", "App"), 12.0, y, 11.5, MUTE, 200.0);
+        let cols = [(430.0, t!("İşlemci", "CPU")), (510.0, t!("Bellek", "Memory")), (586.0, t!("Ekran kartı", "GPU"))];
         for (i, (x, name)) in cols.iter().enumerate() {
             let on = t.sort == i;
             let w = p.right(name, *x, y, 11.5, if on { INK } else { MUTE }, 80.0);
@@ -128,7 +129,7 @@ impl Ui {
             p.hot(x - w - 8.0, y - 12.0, w + 16.0, 24.0, Act::Sort(i));
         }
         if t.rows.is_empty() {
-            p.center("Ölçülüyor…", BODY_W / 2.0, 146.0, 13.0, false, MUTE, 1.0, 300.0);
+            p.center(t!("Ölçülüyor…", "Measuring…"), BODY_W / 2.0, 146.0, 13.0, false, MUTE, 1.0, 300.0);
         }
         let (rh, top) = (27.0, 95.0);
         let old = p.clip(0.0, top, BODY_W, BODY_H - top);
@@ -145,12 +146,12 @@ impl Ui {
             p.hot(0.0, y, BODY_W, rh, Act::Row(i));
             self.file_icon(p, &r.path, 12.0, cy - 9.0, 18.0);
             p.text(&r.title, 40.0, cy - 0.5, 12.5, INK, 320.0);
-            let cells = [format!("%{}", format!("{:.1}", r.cpu).replace('.', ",")), mem_text(r.mem), format!("%{:.0}", r.gpu)];
+            let cells = [pct(dec(format!("{:.1}", r.cpu))), mem_text(r.mem), pct(format_args!("{:.0}", r.gpu))];
             for (c, (x, _)) in cells.iter().zip(cols) {
                 p.right(c, x, cy - 0.5, 12.0, INK, 76.0);
             }
             if !r.vital && heat > 0.0 {
-                let label = ["Kapat", "Emin misin?", "Zorla"][stage.min(2) as usize];
+                let label = [t!("Kapat", "Close"), t!("Emin misin?", "Sure?"), t!("Zorla", "Force")][stage.min(2) as usize];
                 let w = if stage == 1 { 74.0 } else { 50.0 };
                 p.rect(BODY_W - w - 4.0, cy - 10.0, w, 20.0, 10.0, if stage > 0 { RED } else { WHITE }, if stage > 0 { 0.85 } else { 0.14 + 0.1 * p.heat(act) });
                 p.center(label, BODY_W - w / 2.0 - 4.0, cy - 0.5, 11.0, stage > 0, if stage > 0 { BLACK } else { INK }, heat, w);
@@ -186,6 +187,7 @@ impl Ui {
 
     #[cfg(feature = "dev")]
     pub fn sample_tasks(&mut self) {
+        self.tasks.past.iter_mut().for_each(VecDeque::clear);
         for i in 0..PAST {
             let s = |a: f32, b: f32| a + b * ((i as f32 * 0.7).sin() * 0.5 + (i as f32 * 0.23).cos() * 0.5);
             for (p, v) in self.tasks.past.iter_mut().zip([s(0.25, 0.2), s(0.48, 0.02), s(0.6, 0.35), s(4e6, 4e6), s(2e6, 2e6)]) {

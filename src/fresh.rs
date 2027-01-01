@@ -155,7 +155,7 @@ impl Ui {
             }
             return;
         }
-        self.file_news(path, "İndi · tutup istediğin yere sürükle");
+        self.file_news(path, t!("İndi · tutup istediğin yere sürükle", "Downloaded · drag it anywhere"));
     }
 
     /// Kapalı adada sürüklenebilen dosya haberi.
@@ -193,11 +193,11 @@ impl Ui {
     }
 
     pub fn draw_fresh(&mut self, p: &mut Pen) {
-        p.chip("Klasörü aç", BODY_W - 96.0, 1.0, 96.0, 26.0, Act::FreshFolder, false);
+        p.chip(t!("Klasörü aç", "Open folder"), BODY_W - 96.0, 1.0, 96.0, 26.0, Act::FreshFolder, false);
         let list = self.fresh.list.as_deref().unwrap_or_default();
         if list.is_empty() {
             p.glyph('\u{E896}', BODY_W / 2.0, 92.0, 30.0, MUTE, 0.7);
-            let s = if self.fresh.list.is_some() { "İndirilenler klasörü boş" } else { "Aranıyor…" };
+            let s = if self.fresh.list.is_some() { t!("İndirilenler klasörü boş", "The Downloads folder is empty") } else { t!("Aranıyor…", "Searching…") };
             p.center(s, BODY_W / 2.0, 130.0, 13.5, false, MUTE, 1.0, 400.0);
             return;
         }
@@ -215,7 +215,7 @@ impl Ui {
     }
 
     pub fn fresh_act(&mut self, a: Act) {
-        let opening = |t: &str| Live { glyph: '\u{E8A5}', text: t.into(), note: "Açılıyor".into(), ..Default::default() };
+        let opening = |t: &str| Live { glyph: '\u{E8A5}', text: t.into(), note: t!("Açılıyor", "Opening").into(), ..Default::default() };
         match a {
             Act::FreshShow(on) => {
                 self.fresh.show = on;
@@ -231,7 +231,7 @@ impl Ui {
                     self.launch("git", &f, opening(file_name(&f)));
                 }
             }
-            Act::FreshFolder => self.launch("git", "shell:Downloads", opening("İndirilenler")),
+            Act::FreshFolder => self.launch("git", "shell:Downloads", opening(t!("İndirilenler", "Downloads"))),
             _ => {}
         }
     }

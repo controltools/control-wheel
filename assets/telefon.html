@@ -12,48 +12,79 @@ h2{font-size:14px;font-weight:600;color:#a0a0aa;margin:28px 4px 10px}
 .pick{display:block;width:100%;border:0;border-radius:18px;background:#4cc8ff;color:#000;font-size:17px;font-weight:600;line-height:1;padding:20px;text-align:center}
 .pick:active{opacity:.8}
 input{position:absolute;opacity:0;width:1px;height:1px}
-input:focus-visible+.pick{outline:3px solid #fff;outline-offset:3px}
+input:focus-visible+.pick,button:focus-visible,textarea:focus-visible{outline:3px solid #fff;outline-offset:3px}
+form{display:flex;gap:8px;align-items:flex-end;margin-top:10px}
+textarea{flex:1;min-width:0;height:52px;max-height:200px;resize:none;border:0;border-radius:18px;background:#141416;color:#f4f4f7;font:inherit;padding:14px 16px}
+button{border:0;background:none;color:#4cc8ff;font:600 15px/1 inherit;font-family:inherit;padding:12px 6px;white-space:nowrap}
+form button{background:#141416;border-radius:18px;height:52px;padding:0 18px}
+form button:disabled{color:#a0a0aa}
 ul{list-style:none;padding:0}
 li{background:#141416;border-radius:16px;margin-bottom:8px;display:flex;align-items:center;gap:12px;padding:12px 14px;position:relative;overflow:hidden}
 li div{flex:1;min-width:0}
 b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.text b{white-space:pre-wrap;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical}
 small{color:#a0a0aa;font-size:13px}
+small:empty{display:none}
 a{color:#4cc8ff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 6px;white-space:nowrap}
 i{position:absolute;left:0;bottom:0;height:3px;background:#4cc8ff;width:0}
 .bad small{color:#ff8a80}
 p{color:#a0a0aa;text-align:center;padding:18px 10px;font-size:15px}
+#said{padding:10px 4px 0;text-align:left;font-size:13px}
+#said:empty{display:none}
 </style>
 <h1>Control Wheel</h1>
-<label><input id="f" type="file" multiple><span class="pick" role="button">Bilgisayara dosya gönder</span></label>
+<label><input id="f" type="file" multiple><span class="pick" role="button" data-en="Send files to the computer">Bilgisayara dosya gönder</span></label>
 <ul id="up" aria-live="polite" style="margin-top:10px"></ul>
-<h2>Bilgisayardan gelenler</h2>
+<form id="w"><textarea id="t" rows="1" maxlength="20000" placeholder="Yazı ya da bağlantı" aria-label="Yazı ya da bağlantı" data-en="Text or link"></textarea><button id="go" data-en="Send">Gönder</button></form>
+<p id="said" aria-live="polite"></p>
+<h2 data-en="From the computer">Bilgisayardan gelenler</h2>
+<ul id="notes"></ul>
 <ul id="down"></ul>
-<p id="none" hidden>Bilgisayarda dosyayı adaya sürükle, burada görünür.</p>
-<p id="gone" hidden>Bilgisayarla bağlantı yok. Adada Telefon sayfasını yeniden açıp kodu okut.</p>
+<p id="none" hidden data-en="Drag a file onto the island on your computer and it will appear here.">Bilgisayarda dosyayı adaya sürükle, burada görünür.</p>
+<p id="gone" hidden data-en="No connection to the computer. Open the Phone page on the island again and scan the code.">Bilgisayarla bağlantı yok. Adada Telefon sayfasını yeniden açıp kodu okut.</p>
 <script>
-const base=location.pathname.replace(/\/$/,''),$=s=>document.getElementById(s);
-const size=n=>n<1024?n+' B':n<1048576?Math.round(n/1024)+' KB':n<1073741824?(n/1048576).toFixed(1).replace('.',',')+' MB':(n/1073741824).toFixed(2).replace('.',',')+' GB';
+const base=location.pathname.replace(/\/$/,''),$=s=>document.getElementById(s),en=document.documentElement.lang==='en',T=(tr,e)=>en?e:tr;
+if(en)for(const e of document.querySelectorAll('[data-en]')){if(e.placeholder){e.placeholder=e.dataset.en;e.setAttribute('aria-label',e.dataset.en)}else e.textContent=e.dataset.en}
+const dot=s=>en?s:s.replace('.',',');
+const size=n=>n<1024?n+' B':n<1048576?Math.round(n/1024)+' KB':n<1073741824?dot((n/1048576).toFixed(1))+' MB':dot((n/1073741824).toFixed(2))+' GB';
 const row=(name,note)=>{const l=document.createElement('li'),d=document.createElement('div'),b=document.createElement('b'),s=document.createElement('small');b.textContent=name;s.textContent=note;d.append(b,s);l.append(d);return[l,s]};
+const link=(l,href,text)=>{const a=document.createElement('a');a.href=href;a.textContent=text;l.append(a);return a};
+// Sayfa http ile açıldığı için tarayıcının yeni kopyalama yolu çalışmaz.
+function copy(t){const e=document.createElement('textarea');e.value=t;e.readOnly=true;e.style.cssText='position:fixed;top:0;opacity:0';document.body.append(e);e.select();e.setSelectionRange(0,t.length);let ok=false;try{ok=document.execCommand('copy')}catch{}e.remove();return ok}
+function note(t){
+  const[l]=row(t,'');l.className='text';
+  if(/^https?:\/\/\S+$/i.test(t)){const a=link(l,t,T('Aç','Open'));a.target='_blank';a.rel='noreferrer'}
+  const b=document.createElement('button');b.type='button';b.textContent=T('Kopyala','Copy');
+  b.onclick=()=>{b.textContent=copy(t)?T('Kopyalandı','Copied'):T('Olmadı','Failed');setTimeout(()=>b.textContent=T('Kopyala','Copy'),1500)};
+  l.append(b);return l}
 let last='',busy=0;
 async function list(){
   try{
     const r=await fetch(base+'/liste',{cache:'no-store'});if(!r.ok)throw 0;
     const t=await r.text();$('gone').hidden=true;
     if(t===last)return;last=t;
-    const all=JSON.parse(t);$('none').hidden=all.length>0;$('down').replaceChildren(...all.map((f,i)=>{
+    const{dosya,yazi}=JSON.parse(t);$('none').hidden=dosya.length+yazi.length>0;
+    $('notes').replaceChildren(...yazi.map(note));
+    $('down').replaceChildren(...dosya.map((f,i)=>{
       const[l]=row(f.ad,size(f.boy)),u=base+'/d/'+i+'/'+encodeURIComponent(f.ad);
-      if(f.gor){const g=document.createElement('a');g.href=u;g.target='_blank';g.textContent='Aç';l.append(g)}
-      const a=document.createElement('a');a.href=u+'?indir';a.download=f.ad;a.textContent='İndir';l.append(a);return l}));
+      if(f.gor)link(l,u,T('Aç','Open')).target='_blank';
+      link(l,u+'?indir',T('İndir','Save')).download=f.ad;return l}));
   }catch{if(!busy)$('gone').hidden=false}
 }
+$('w').onsubmit=async e=>{
+  e.preventDefault();const t=$('t').value.trim(),fail=T('Gönderilemedi, bağlantı koptu','Not sent, the connection was lost');if(!t)return;
+  $('go').disabled=true;$('said').textContent='';
+  try{const r=await fetch(base+'/y',{method:'PUT',body:t});if(r.ok){$('t').value='';$('said').textContent=T('Gönderildi, bilgisayarın panosunda','Sent, it is on the computer clipboard')}else $('said').textContent=await r.text()||fail}
+  catch{$('said').textContent=fail}
+  $('go').disabled=false};
 let queue=Promise.resolve();
-$('f').onchange=e=>{for(const f of e.target.files){const[l,s]=row(f.name,'Sırada'),bar=document.createElement('i');l.append(bar);$('up').prepend(l);queue=queue.then(()=>send(f,l,s,bar))}e.target.value=''};
+$('f').onchange=e=>{for(const f of e.target.files){const[l,s]=row(f.name,T('Sırada','Waiting')),bar=document.createElement('i');l.append(bar);$('up').prepend(l);queue=queue.then(()=>send(f,l,s,bar))}e.target.value=''};
 function send(f,l,s,bar){return new Promise(done=>{
   const x=new XMLHttpRequest;busy++;x.open('PUT',base+'/u/'+encodeURIComponent(f.name));
   x.upload.onprogress=e=>{const p=e.loaded/e.total*100;bar.style.width=p+'%';s.textContent=size(e.loaded)+' / '+size(e.total)};
   const end=(ok,t)=>{busy--;s.textContent=t;bar.style.width=ok?'0':bar.style.width;l.classList.toggle('bad',!ok);done()};
-  x.onload=()=>x.status===200?end(true,'Gönderildi'):end(false,x.responseText||'Gönderilemedi');
-  x.onerror=()=>end(false,'Gönderilemedi, bağlantı koptu');x.send(f)})}
+  x.onload=()=>x.status===200?end(true,T('Gönderildi','Sent')):end(false,x.responseText||T('Gönderilemedi','Not sent'));
+  x.onerror=()=>end(false,T('Gönderilemedi, bağlantı koptu','Not sent, the connection was lost'));x.send(f)})}
 list();setInterval(()=>document.hidden||list(),3000);document.onvisibilitychange=()=>document.hidden||list();
 </script>
 </html>

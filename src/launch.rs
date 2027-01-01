@@ -114,7 +114,7 @@ unsafe fn start(id: &str, verb: &str) {
     }
 }
 
-unsafe fn bring(w: HWND) {
+pub unsafe fn bring(w: HWND) {
     if IsIconic(w).as_bool() {
         let _ = ShowWindowAsync(w, SW_RESTORE);
     }

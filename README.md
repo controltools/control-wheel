@@ -2,7 +2,7 @@
 
 Windows için hafif bir dinamik ada. Ekranın üst ortasında küçük durur, fareyi üstüne getirince açılır, çekince küçülür. Az önce kapandıysa kaldığı sayfadan sürer, şarkı çalıyorsa Müzik sayfasında, yoksa ana sayfada açılır. Tek dosyadır, kurulum gerektirmez, hesap istemez.
 
-*A lightweight Dynamic Island style bar for Windows, written in Rust. The interface is in Turkish.*
+*A lightweight Dynamic Island style bar for Windows, written in Rust. The interface is in Turkish and English: Ada ayarları (Island settings) > Ekler (Extras) > Dil (Language).*
 
 ![Ana sayfa](resimler/ana.png)
 
@@ -35,7 +35,7 @@ Yeni sürüm çıkınca ada "Yeni sürüm hazır" der. **Güncelle** düğmesine
 
 ### Kaldırma
 
-Ada ayarlarında "Windows ile başlat"ı kapat, **Programdan çık** de, exe dosyasını ve `%LOCALAPPDATA%\Control Wheel` klasörünü sil.
+Ada ayarlarında "Windows ile başlat"ı ve açtıysan "Claude Code"u kapat, **Çık** de, exe dosyasını ve `%LOCALAPPDATA%\Control Wheel` klasörünü sil.
 
 ## Sayfalar
 
@@ -45,9 +45,9 @@ Ada ayarlarında "Windows ile başlat"ı kapat, **Programdan çık** de, exe dos
 | Müzik | Kapak, şarkı adı, geri / oynat / ileri, ilerleme, ses, istenirse sözler; birkaç program çalıyorsa noktalarla geçiş |
 | Uygulamalar | Programlar, favoriler, klasörler. Sağ tıkla "Toplu açmaya ekle" denen programlar tek düğmeyle birlikte açılır. Arama kutusu dosya ve Windows ayarı da bulur, hesap yapar, web'de arar |
 | Yapay zekâ | 14 site; aynı adla kurulu program varsa o açılır |
-| Takvim | Ay görünümü, "yarın 9:30 dişçi" gibi yazılan anımsatıcılar, istenirse .ics adresinden takvim |
+| Takvim | Ay görünümü, "yarın 9:30 dişçi" gibi yazılan anımsatıcılar, istenirse .ics adresinden takvim; çevrimiçi toplantılarda "Katıl" düğmesi |
 | Notlar | Serbest not alanı ve yapılacaklar listesi |
-| Dosya rafı | Dosyayı adaya sürükle, başka klasöre geçince oradan sürükleyip bırak (kopyala ya da taşı). "Son inenler" İndirilenler klasöründeki en yeni dosyaları gösterir, onlar da sürüklenir. "Telefon", raftaki dosyaları QR kodu okutan telefona verir, telefondan gelenleri İndirilenler klasörüne kaydeder |
+| Dosya rafı | Dosyayı adaya sürükle, başka klasöre geçince oradan sürükleyip bırak (kopyala ya da taşı). "Son inenler" İndirilenler klasöründeki en yeni dosyaları gösterir, onlar da sürüklenir. "Telefon", raftaki dosyaları QR kodu okutan telefona verir, telefondan gelenleri İndirilenler klasörüne kaydeder; iki yöne yazı da geçer |
 | Dönüştür | Resim, ses, video ve PDF dönüştürme; son ekran görüntüleri |
 | Araçlar | Bilgisayarı süre sonunda kapatma ya da uyutma, ekrandan yazı alma, renk seçme, internet testi, ekran kaydı, kopyalanan linki telefona QR kodla geçirme |
 | Duvar kağıdı | Günün resmi ve hazır bölümler, "Eskisi" ile geri alma, istenirse her gün yeni resim |
@@ -67,7 +67,7 @@ Resimlerdeki bilgiler örnektir.
 
 Sayfa değiştirmek için üstteki simgelere tıkla ya da simgelerin üstünde tekerleği çevir. Ada, tam ekran oyun ve videoda tamamen gizlenir.
 
-Küçük adada çalan şarkının kapağı, ses değişince düzeyi, Bluetooth aygıtı bağlanınca adı görünür. İndirme bitince dosya çıkar, tutulup istenen yere sürüklenir. Oyun kapanınca ne kadar oynandığı ve bu arada kaç bildirim geldiği yazar (en az 5 dakikalık oyunlarda). Bir program mikrofonu kullanırken turuncu, kamerayı kullanırken yeşil nokta yanar; ada açılınca programın adı sağ üstte yazar. Mikrofonu sürekli açık tutan ses sürücüsü programları (SteelSeries Sonar gibi) sayılmaz. Süre dolunca ve anımsatıcılarda "5 dk ertele" düğmesi çıkar.
+Küçük adada çalan şarkının kapağı, ses değişince düzeyi, Bluetooth aygıtı bağlanınca adı görünür. İndirme bitince dosya çıkar, tutulup istenen yere sürüklenir. Oyun kapanınca ne kadar oynandığı ve bu arada kaç bildirim geldiği yazar (en az 5 dakikalık oyunlarda). Bir program mikrofonu kullanırken turuncu, kamerayı kullanırken yeşil nokta yanar; ada açılınca programın adı sağ üstte yazar. Dizüstünde fişe takınca, çıkarınca, pil %20'ye ve %10'a inince, Caps Lock'a basınca kısa bir haber çıkar. Gelen bildirime tıklayınca onu gönderen program açılır. Mikrofonu sürekli açık tutan ses sürücüsü programları (SteelSeries Sonar gibi) sayılmaz. Süre dolunca ve anımsatıcılarda "5 dk ertele", bağlantısı olan toplantılarda "Katıl" düğmesi çıkar.
 
 Kapatma zamanlayıcısı son dakikada, tam ekranda bile sessizce haber verir ve vazgeçilebilir. Kaydedilmemiş işi olan program varsa Windows sorar, zorla kapatılmaz. Süre bilgisayar uykudayken geçerse iptal olur; ada kapatılırsa zamanlayıcı da silinir.
 
@@ -75,7 +75,30 @@ Oyun modu başta kapalıdır. Açılınca, oyuna girildiğinde seçilen programl
 
 Ekran kaydı bir alanı ya da bir ekranın tamamını MP4 olarak Videolar klasörüne yazar. Ses olarak bilgisayarın sesi, istenirse mikrofon da kaydedilir. Kayıt sürerken küçük adada kırmızı nokta ve süre durur, ada videoda görünmez. Sıkıştırmayı ekran kartı yapar; ekran kartı yapamıyorsa kayıt saniyede 30 kareye iner. Diskte 500 MB'tan az yer kalınca kayıt durur.
 
-Bunlar, renk, gizlenecek sekmeler ve diğer seçenekler hızlı ayarlardaki **Ada ayarları**ndadır.
+Birden çok monitör varsa ada ana ekranda, seçilen ekranda ya da farenin olduğu ekranda durur. Klavye kısayoluyla da açılıp kapanabilir; kısayol başta kapalıdır. Arayüz Türkçe ya da İngilizcedir, ilk açılışta Windows'un diline bakılır; İngilizcede "tomorrow 9:30 dentist" gibi cümleler anlaşılır.
+
+Bunlar, renk, gizlenecek sekmeler ve diğer seçenekler hızlı ayarlardaki **Ada ayarları**ndadır. Kısayol, ekran ve dil "Ekler" bölümündedir.
+
+## Claude Code
+
+Ada ayarları, Ekler, "Claude Code" açılınca [Claude Code](https://claude.com/claude-code)'un izin istekleri adada görünür: **İzin ver**, **Reddet** ya da **Terminalde yanıtla**. İşi bitince de haber çıkar. Başta kapalıdır.
+
+- Açınca Claude Code'un `settings.json` dosyasına iki kanca eklenir, kapatınca yalnızca bunlar silinir. Dosyanın önceki hali kayıt klasöründe `claude-ayar-yedek.json` adıyla durur.
+- Terminal zaten öndeyse ada karışmaz. Bir dakika yanıt verilmezse, ada kapalıysa ya da istek adaya sığmayacak kadar uzunsa izin terminalde verilir; kendiliğinden hiçbir şeye izin verilmez.
+- Program dosyasını silmeden önce bu ayarı kapat, yoksa kanca olmayan dosyayı arar.
+- Hepsi bu bilgisayarın içinde olur, ada internete bir şey yollamaz.
+
+## Kendi betiğinden haber
+
+```powershell
+.\Control-Wheel.exe --haber "Derleme bitti" "42 saniye"
+```
+
+İkinci yazı isteğe bağlıdır. Ada açık değilse hiçbir şey görünmez. Çıkış kodu: 0 iletildi, 1 ada açık değil, 2 yazı yok. Kodu okumak için programın bitmesi beklenmelidir:
+
+```powershell
+(Start-Process .\Control-Wheel.exe '--haber "Derleme bitti"' -Wait -PassThru).ExitCode
+```
 
 ## İnternete giden bilgiler
 
@@ -91,9 +114,9 @@ Ekrandan alınan yazı Windows'un kendi yazı tanımasıyla bu bilgisayarda okun
 
 Kopyalanan yazılar yalnızca bellekte durur. Kopyalanan resimler kayıt klasöründeki `pano` içine yazılır. İkisi de program kapanınca silinir, yalnızca sabitlenenler kalır. Parola yöneticilerinin gizli işaretlediği kopyalar alınmaz.
 
-## Telefonla dosya alışverişi
+## Telefonla dosya ve yazı alışverişi
 
-Telefon ve bilgisayar aynı ağda olmalıdır. Bağlantı "Telefon" denince açılır; "Kapat" denince, program kapanınca ya da 10 dakika kullanılmayınca kapanır. Adresinde her seferinde değişen, tahmin edilemeyen bir anahtar vardır; anahtarı bilmeyen hiçbir şey göremez. Telefon yalnızca raftaki dosyaları görür. Dosyalar internete çıkmaz ama ağ içinde şifresiz gider, bu yüzden kafe gibi yabancı ağlarda kullanılmamalıdır. İlk kullanımda Windows ağ izni sorar.
+Telefon ve bilgisayar aynı ağda olmalıdır. Bağlantı "Telefon" denince açılır; "Kapat" denince, program kapanınca ya da 10 dakika kullanılmayınca kapanır. Adresinde her seferinde değişen, tahmin edilemeyen bir anahtar vardır; anahtarı bilmeyen hiçbir şey göremez. Telefon yalnızca raftaki dosyaları ve "Panodaki yazıyı gönder" ile yollanan yazıyı görür. Telefondan yazılan yazı panoya kopyalanır, bağlantıysa adadan açılabilir. Dosyalar ve yazılar internete çıkmaz ama ağ içinde şifresiz gider, bu yüzden kafe gibi yabancı ağlarda kullanılmamalıdır. İlk kullanımda Windows ağ izni sorar.
 
 ## Dosyalar
 

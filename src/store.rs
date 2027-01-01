@@ -209,11 +209,22 @@ pub struct Settings {
     pub update_new: String,
     pub update_told: i64,
     pub shelf: Vec<String>,
+    /// Pil haberleri kapalı adada görünsün mü?
+    pub battery: bool,
+    /// Caps Lock'a basınca durumu görünsün mü?
+    pub caps: bool,
+    /// Claude Code'un izin istekleri adaya gelsin mi?
+    pub claude: bool,
+    /// Adayı açan kısayolun sırası; 0 ise kapalı.
+    pub hotkey: usize,
+    /// Adanın ekranı: boşsa ana ekran.
+    pub screen: String,
+    pub english: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { city: None, clips: true, thin: false, lyrics: false, shelf_moves: false, usage: true, music: true, levels: true, toasts: false, words: false, eyes: true, fresh: true, games: true, hush: false, hush_night: true, hush_to: 20, quiet: Vec::new(), rec_sound: true, rec_mic: false, date: false, hover: true, accent: COLORS[0], tabs_off: Vec::new(), paste: false, toasts_after: 0, daily_wall: false, wall_day: 0, update: true, update_day: 0, update_new: String::new(), update_told: 0, shelf: Vec::new() }
+        Settings { city: None, clips: true, thin: false, lyrics: false, shelf_moves: false, usage: true, music: true, levels: true, toasts: false, words: false, eyes: true, fresh: true, games: true, hush: false, hush_night: true, hush_to: 20, quiet: Vec::new(), rec_sound: true, rec_mic: false, date: false, hover: true, accent: COLORS[0], tabs_off: Vec::new(), paste: false, toasts_after: 0, daily_wall: false, wall_day: 0, update: true, update_day: 0, update_new: String::new(), update_told: 0, shelf: Vec::new(), battery: true, caps: true, claude: false, hotkey: 0, screen: String::new(), english: false }
     }
 }
 
@@ -223,7 +234,8 @@ impl Settings {
     }
 
     pub fn load() -> Settings {
-        fs::read_to_string(Self::path()).map(|t| Self::parse(&t)).unwrap_or_default()
+        // Dil yalnızca ilk açılışta Windows'tan alınır; güncelleyenlerin adası kendiliğinden değişmez.
+        fs::read_to_string(Self::path()).map_or_else(|_| Settings { english: crate::lang::windows_en(), ..Default::default() }, |t| Self::parse(&t))
     }
 
     fn parse(text: &str) -> Settings {
@@ -275,6 +287,12 @@ impl Settings {
                     }
                 }
                 "raf" => s.shelf.push(val.into()),
+                "kapali-pil" => s.battery = val == "1",
+                "kapali-caps" => s.caps = val == "1",
+                "claude" => s.claude = val == "1",
+                "kisayol" => s.hotkey = val.parse().unwrap_or(0),
+                "ekran" => s.screen = val.into(),
+                "dil" => s.english = val == "en",
                 _ => {}
             }
         }
@@ -286,7 +304,7 @@ impl Settings {
         if let Some(c) = &self.city {
             o += &format!("sehir\t{}\t{}\t{}\r\n", c.name, c.lat, c.lon);
         }
-        for (tag, on) in [("pano", self.clips), ("incelt", self.thin), ("sozler", self.lyrics), ("raf-tasi", self.shelf_moves), ("ekran-suresi", self.usage), ("kapali-muzik", self.music), ("kapali-ses", self.levels), ("kapali-bildirim", self.toasts), ("gunluk-duvar", self.daily_wall), ("hemen-yapistir", self.paste), ("kapali-soz", self.words), ("kapali-goz", self.eyes), ("kapali-inen", self.fresh), ("oyun-ozeti", self.games), ("oyun-modu", self.hush), ("oyun-gece", self.hush_night), ("kayit-ses", self.rec_sound), ("kayit-mikrofon", self.rec_mic), ("kapali-tarih", self.date), ("uzerine-gelince", self.hover), ("guncelleme", self.update)] {
+        for (tag, on) in [("pano", self.clips), ("incelt", self.thin), ("sozler", self.lyrics), ("raf-tasi", self.shelf_moves), ("ekran-suresi", self.usage), ("kapali-muzik", self.music), ("kapali-ses", self.levels), ("kapali-bildirim", self.toasts), ("gunluk-duvar", self.daily_wall), ("hemen-yapistir", self.paste), ("kapali-soz", self.words), ("kapali-goz", self.eyes), ("kapali-inen", self.fresh), ("oyun-ozeti", self.games), ("oyun-modu", self.hush), ("oyun-gece", self.hush_night), ("kayit-ses", self.rec_sound), ("kayit-mikrofon", self.rec_mic), ("kapali-tarih", self.date), ("uzerine-gelince", self.hover), ("guncelleme", self.update), ("kapali-pil", self.battery), ("kapali-caps", self.caps), ("claude", self.claude)] {
             o += &format!("{tag}\t{}\r\n", on as u8);
         }
         o += &format!("renk\t{:06x}\r\n", hex(self.accent));
@@ -295,6 +313,7 @@ impl Settings {
         }
         o += &format!("bildirim-gizli\t{}\r\nduvar-gunu\t{}\r\n", self.toasts_after, self.wall_day);
         o += &format!("oyun-duzey\t{}\r\nguncelleme-gunu\t{}\r\n", self.hush_to, self.update_day);
+        o += &format!("kisayol\t{}\r\nekran\t{}\r\ndil\t{}\r\n", self.hotkey, self.screen, if self.english { "en" } else { "tr" });
         if !self.update_new.is_empty() {
             o += &format!("yeni-surum\t{}\t{}\r\n", self.update_new, self.update_told);
         }
@@ -353,7 +372,7 @@ impl Config {
         let mut c = Config { entries: Vec::new(), hidden: Vec::new() };
         let games: Vec<String> = index.apps.iter().filter(|a| is_game(&a.id)).map(|a| a.id.clone()).collect();
         if games.len() > 1 {
-            c.entries.push(Entry::Folder { name: "Oyunlar".into(), ids: games, all: false });
+            c.entries.push(Entry::Folder { name: t!("Oyunlar", "Games").into(), ids: games, all: false });
         }
         c
     }
@@ -469,6 +488,12 @@ mod tests {
             update_told: 20_817,
             wall_day: 20816,
             shelf: vec!["C:\\Belgeler\\Şiir ödevi.docx".into()],
+            battery: false,
+            caps: false,
+            claude: true,
+            hotkey: 2,
+            screen: "\\\\.\\DISPLAY2".into(),
+            english: true,
         };
         assert_eq!(Settings::parse(&s.format()), s);
         assert_eq!(Settings::parse(""), Settings::default());
